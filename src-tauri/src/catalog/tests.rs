@@ -15,8 +15,8 @@ fn catalog_preserves_direct_tags_across_scopes_and_restarts() {
     let database = fixture.path().join("catalog.sqlite3");
     let parent_scope = Scope::open(&parent).unwrap();
     let child_scope = Scope::open(&child).unwrap();
-    assert_eq!(parent_scope.scan().files, 1);
-    assert_eq!(child_scope.scan().folders, 1);
+    assert_eq!(parent_scope.scan().unwrap().files, 1);
+    assert_eq!(child_scope.scan().unwrap().folders, 1);
     let item = child_scope.item(&file).unwrap();
     assert!(child_scope.item(&parent).is_err());
     assert!(child_scope.item(&sibling).is_err());
@@ -49,4 +49,132 @@ fn catalog_preserves_direct_tags_across_scopes_and_restarts() {
             .is_empty()
     );
     assert_eq!(fs::read(&file).unwrap(), b"archive fixture");
+}
+
+#[test]
+fn recursive_apply_is_one_time_and_keeps_assignments_independent() {
+    let fixture = tempfile::tempdir().unwrap();
+    let archive = fixture.path().join("archive");
+    let branch = archive.join("日本映画");
+    let nested = branch.join("修復版");
+    let sibling = archive.join("photos");
+    fs::create_dir_all(&nested).unwrap();
+    fs::create_dir(&sibling).unwrap();
+    let film = nested.join("Film 珍藏.mkv");
+    fs::write(&film, b"test").unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    let outer = Scope::open(&archive).unwrap();
+    let scope = Scope::open(&branch).unwrap();
+    let root = scope.item(&branch).unwrap();
+    let (count, tags) = catalog.recursive_apply(&root, "珍藏").unwrap();
+    assert_eq!(count, 3);
+    assert_eq!(tags, ["珍藏"]);
+    assert_eq!(catalog.recursive_apply(&root, "珍藏").unwrap().0, 3);
+
+    let file = scope.item(&film).unwrap();
+    assert_eq!(catalog.track(&file).unwrap(), ["珍藏"]);
+    assert!(catalog.edit_tag(&file, "珍藏", false).unwrap().is_empty());
+    assert_eq!(
+        catalog.track(&scope.item(&nested).unwrap()).unwrap(),
+        ["珍藏"]
+    );
+    let later = nested.join("later.mkv");
+    fs::write(&later, b"new").unwrap();
+    for path in [&archive, &sibling, &later] {
+        assert!(
+            catalog
+                .track(&outer.item(path).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn recursive_apply_rolls_back_and_rejects_missing_roots() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    fs::create_dir(&root).unwrap();
+    let leaf = root.join("file");
+    fs::write(&leaf, b"data").unwrap();
+    let scope = Scope::open(&root).unwrap();
+    let item = scope.item(&root).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog
+        .0
+        .execute_batch(
+            "CREATE TRIGGER reject_second_item BEFORE INSERT ON items
+         WHEN (SELECT count(*) FROM items) > 0 BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        )
+        .unwrap();
+    assert!(
+        catalog
+            .recursive_apply(&item, "fixture")
+            .unwrap_err()
+            .contains("fixture failure")
+    );
+    for table in ["items", "tags", "item_tags"] {
+        let count: i64 = catalog
+            .0
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    fs::remove_file(&leaf).unwrap();
+    fs::remove_dir(&root).unwrap();
+    assert!(
+        catalog
+            .recursive_apply(&item, "fixture")
+            .unwrap_err()
+            .contains("could not be read")
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn recursive_apply_skips_directory_junctions() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    let outside = fixture.path().join("outside");
+    fs::create_dir(&root).unwrap();
+    fs::create_dir(&outside).unwrap();
+    let file = outside.join("source.txt");
+    fs::write(&file, b"untouched").unwrap();
+    let link = root.join("outside-link");
+    let output = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference = 'Stop'; New-Item -ItemType Junction -Path $env:TAG_DRIVE_TEST_JUNCTION -Target $env:TAG_DRIVE_TEST_TARGET | Out-Null"])
+        .env("TAG_DRIVE_TEST_JUNCTION", &link)
+        .env("TAG_DRIVE_TEST_TARGET", &outside)
+        .creation_flags(0x08000000)
+        .output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let scope = Scope::open(&root).unwrap();
+    assert_eq!(scope.scan().unwrap().folders, 1);
+    assert!(scope.item(&link.join("source.txt")).is_err());
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    assert_eq!(
+        catalog
+            .recursive_apply(&scope.item(&root).unwrap(), "fixture")
+            .unwrap()
+            .0,
+        1
+    );
+    assert!(
+        catalog
+            .track(&Scope::open(&outside).unwrap().item(&file).unwrap())
+            .unwrap()
+            .is_empty()
+    );
+    fs::remove_dir(link).unwrap();
 }

@@ -49,12 +49,12 @@ impl Scope {
         })
     }
 
-    pub fn scan(&self) -> Scan {
-        walk(&self.0, |_, _| {})
+    pub fn scan(&self) -> Result<Scan> {
+        walk(&self.0, |_, _| Ok(()))
     }
 }
 
-fn walk(root: &Path, mut visit: impl FnMut(&Path, bool)) -> Scan {
+fn walk(root: &Path, mut visit: impl FnMut(&Path, bool) -> Result<()>) -> Result<Scan> {
     let mut report = Scan::default();
     let mut pending = vec![root.to_owned()];
     while let Some(path) = pending.pop() {
@@ -67,7 +67,7 @@ fn walk(root: &Path, mut visit: impl FnMut(&Path, bool)) -> Scan {
         }
         if metadata.is_dir() {
             report.folders += 1;
-            visit(&path, true);
+            visit(&path, true)?;
             match fs::read_dir(&path) {
                 Ok(entries) => {
                     for entry in entries {
@@ -81,10 +81,10 @@ fn walk(root: &Path, mut visit: impl FnMut(&Path, bool)) -> Scan {
             }
         } else if metadata.is_file() {
             report.files += 1;
-            visit(&path, false);
+            visit(&path, false)?;
         }
     }
-    report
+    Ok(report)
 }
 
 fn is_link(metadata: &Metadata) -> bool {
@@ -133,26 +133,18 @@ impl Catalog {
 
     pub fn track(&mut self, item: &Item) -> Result<Vec<String>> {
         let tx = self.0.transaction().map_err(error)?;
-        let item_id = ensure_item(&tx, item)?;
+        let item_id = ensure_item(&tx, &item.path, item.folder)?;
         let tags = tags_for(&tx, item_id)?;
         tx.commit().map_err(error)?;
         Ok(tags)
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
-        let tag = tag.trim();
-        if tag.is_empty() {
-            return Err("Enter a tag name.".into());
-        }
+        let tag = tag_name(tag)?;
         let tx = self.0.transaction().map_err(error)?;
-        let item_id = ensure_item(&tx, item)?;
+        let item_id = ensure_item(&tx, &item.path, item.folder)?;
         if add {
-            tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [tag])
-                .map_err(error)?;
-            tx.execute(
-                "INSERT OR IGNORE INTO item_tags (item_id, tag_id) SELECT ?1, id FROM tags WHERE name = ?2",
-                params![item_id, tag],
-            ).map_err(error)?;
+            assign(&tx, item_id, ensure_tag(&tx, tag)?)?;
         } else {
             tx.execute("DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = (SELECT id FROM tags WHERE name = ?2)", params![item_id, tag]).map_err(error)?;
         }
@@ -160,24 +152,67 @@ impl Catalog {
         tx.commit().map_err(error)?;
         Ok(tags)
     }
+
+    pub fn recursive_apply(&mut self, folder: &Item, tag: &str) -> Result<(usize, Vec<String>)> {
+        if !folder.folder {
+            return Err("Recursive apply needs a folder.".into());
+        }
+        let tag = tag_name(tag)?;
+        let tx = self.0.transaction().map_err(error)?;
+        let tag_id = ensure_tag(&tx, tag)?;
+        let scan = walk(&folder.path, |path, is_folder| {
+            assign(&tx, ensure_item(&tx, path, is_folder)?, tag_id)
+        })?;
+        if scan.unreadable > 0 || scan.folders == 0 {
+            return Err("The whole folder could not be read. No tags were changed.".into());
+        }
+        let tags = tags_for(&tx, ensure_item(&tx, &folder.path, true)?)?;
+        tx.commit().map_err(error)?;
+        Ok((scan.files + scan.folders, tags))
+    }
 }
 
-fn ensure_item(tx: &Transaction<'_>, item: &Item) -> Result<i64> {
+fn tag_name(tag: &str) -> Result<&str> {
+    let tag = tag.trim();
+    if tag.is_empty() {
+        return Err("Enter a tag name.".into());
+    }
+    Ok(tag)
+}
+
+fn ensure_tag(tx: &Transaction<'_>, tag: &str) -> Result<i64> {
+    tx.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [tag])
+        .map_err(error)?;
+    tx.query_row("SELECT id FROM tags WHERE name = ?1", [tag], |row| {
+        row.get(0)
+    })
+    .map_err(error)
+}
+
+fn assign(tx: &Transaction<'_>, item: i64, tag: i64) -> Result<()> {
+    tx.execute(
+        "INSERT OR IGNORE INTO item_tags (item_id, tag_id) VALUES (?1, ?2)",
+        params![item, tag],
+    )
+    .map_err(error)?;
+    Ok(())
+}
+
+fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
     #[cfg(windows)]
     let key: Vec<u8> = {
         use std::os::windows::ffi::OsStrExt;
-        item.path
-            .as_os_str()
+        path.as_os_str()
             .encode_wide()
             .flat_map(u16::to_le_bytes)
             .collect()
     };
     #[cfg(not(windows))]
-    let key = item.path.as_os_str().as_encoded_bytes().to_vec();
+    let key = path.as_os_str().as_encoded_bytes().to_vec();
 
     tx.execute(
         "INSERT OR IGNORE INTO items (path, is_folder) VALUES (?1, ?2)",
-        params![&key, item.folder],
+        params![&key, folder],
     )
     .map_err(error)?;
     tx.query_row("SELECT id FROM items WHERE path = ?1", [&key], |row| {

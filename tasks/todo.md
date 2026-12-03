@@ -20,15 +20,15 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 3. Apply tags recursively on demand
 
-- [ ] **Deliverable** — Add **Recursive apply** as a separate folder action.
-- [ ] **Acceptance** — Apply selected tags to the picked folder and its current nested directories and files. Repeating the action is idempotent. A later addition starts untagged, and an assignment on a descendant can be removed on its own.
-- [ ] **Verify** — Run the Rust `recursive_apply` tests for a nested tree, a junction, and a failed scan. Try direct and recursive tagging from the same picker and verify a failed walk leaves no partial assignments.
+- [x] **Deliverable** — Add **Recursive apply** as a separate folder action.
+- [x] **Acceptance** — Apply selected tags to the picked folder and its current nested directories and files. Repeating the action is idempotent. A later addition starts untagged, and an assignment on a descendant can be removed on its own.
+- [x] **Verify** — Run the Rust `recursive_apply` tests for a nested tree, a junction, and a failed scan. Try direct and recursive tagging from the same picker and verify a failed walk leaves no partial assignments.
 
 **Depends on** Task 2. **Medium** — `src-tauri/src/catalog.rs`, `src-tauri/src/catalog/recursive.rs`, `src-tauri/src/lib.rs`, `src/App.svelte`. Traversal skips directory links and junctions so an operation stays within the selected tree.
 
 ## Checkpoint after Tasks 1 to 3
 
-- [ ] The fixed drive works in Explorer. The desktop can open a directory and persist direct and recursive tags within its subtree. Confirm that operations inside a previously scanned subdirectory leave its parent and siblings unaffected. Run the checkpoint commands.
+- [x] The fixed drive works in Explorer. The desktop can open a directory and persist direct and recursive tags within its subtree. Confirm that operations inside a previously scanned subdirectory leave its parent and siblings unaffected. Run the checkpoint commands.
 
 ## 4. Evaluate Boolean tag queries
 

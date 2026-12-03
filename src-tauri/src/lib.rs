@@ -30,6 +30,12 @@ struct SelectedItem {
     tags: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct RecursiveResult {
+    selected: SelectedItem,
+    count: usize,
+}
+
 impl SelectedItem {
     fn new(item: Item, tags: Vec<String>) -> Self {
         Self {
@@ -87,7 +93,7 @@ async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDire
         let scope = Scope::open(&path)?;
         let result = OpenDirectory {
             path: display_path(scope.path()),
-            scan: scope.scan(),
+            scan: scope.scan()?,
         };
         let state = app.state::<Mutex<Session>>();
         *state.lock().map_err(error)? = Session {
@@ -134,19 +140,41 @@ async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<Select
     .await
 }
 
+fn with_selected<T>(
+    app: &AppHandle,
+    operation: impl FnOnce(&mut Catalog, Item) -> Result<T>,
+) -> Result<T> {
+    let state = app.state::<Mutex<Session>>();
+    let session = state.lock().map_err(error)?;
+    let scope = session
+        .scope
+        .as_ref()
+        .ok_or("Open an archive directory first.")?;
+    let path = session.selected.as_ref().ok_or("Select an item first.")?;
+    operation(&mut catalog(app)?, scope.item(path)?)
+}
+
 #[tauri::command]
 async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedItem> {
     background(move || {
-        let state = app.state::<Mutex<Session>>();
-        let session = state.lock().map_err(error)?;
-        let scope = session
-            .scope
-            .as_ref()
-            .ok_or("Open an archive directory first.")?;
-        let path = session.selected.as_ref().ok_or("Select an item first.")?;
-        let item = scope.item(path)?;
-        let tags = catalog(&app)?.edit_tag(&item, &name, add)?;
-        Ok(SelectedItem::new(item, tags))
+        with_selected(&app, |catalog, item| {
+            let tags = catalog.edit_tag(&item, &name, add)?;
+            Ok(SelectedItem::new(item, tags))
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult> {
+    background(move || {
+        with_selected(&app, |catalog, item| {
+            let (count, tags) = catalog.recursive_apply(&item, &name)?;
+            Ok(RecursiveResult {
+                selected: SelectedItem::new(item, tags),
+                count,
+            })
+        })
     })
     .await
 }
@@ -158,7 +186,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_directory,
             pick_item,
-            edit_tag
+            edit_tag,
+            recursive_apply
         ])
         .run(tauri::generate_context!())
         .expect("could not start Tag Drive");

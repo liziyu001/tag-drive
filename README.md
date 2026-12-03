@@ -1,6 +1,6 @@
 # Tag Drive
 
-Tag Drive is a Windows desktop app for tagging an existing archive and opening search results as a read-only drive in File Explorer. The [capability map](spec/capability-map.md) describes the product. The current desktop scaffold opens an in-memory SQLite database and displays its version in the Svelte window as a development smoke check.
+Tag Drive is a Windows desktop app for tagging an existing archive. The [capability map](spec/capability-map.md) describes the planned tag searches and read-only result drives in File Explorer.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ Tag Drive is a Windows desktop app for tagging an existing archive and opening s
 - Rust stable through `rustup`, using the Windows MSVC toolchain. `rust-toolchain.toml` selects stable and requests `rustfmt` and Clippy.
 - LLVM with `libclang` to compile the WinFsp Rust bindings. On Windows, `winget install --id LLVM.LLVM --exact --source winget` installs it. Open a new terminal after installation. If Cargo still cannot find `libclang.dll`, point `LIBCLANG_PATH` at LLVM's `bin` directory. See the [bindgen prerequisites](https://rust-lang.github.io/rust-bindgen/requirements.html#windows).
 - Node.js 24.13 or newer, npm, and Git for Windows. Use `npm.cmd` in PowerShell if it blocks the npm PowerShell shim.
-- [WinFsp](https://winfsp.dev/rel/) is the Windows runtime for mounting drives. The scaffold compiles its Rust bindings and configures delay-loading at build time. The hello-world window opens independently of a running mount. SQLite is bundled by `rusqlite`, so there is no separate SQLite installer.
+- [WinFsp](https://winfsp.dev/rel/) is the Windows runtime for the mount example. SQLite is bundled by `rusqlite`.
 
 An existing `libclang.dll` also works with a local Cargo override. In the ignored `.cargo/config.toml`, set `LIBCLANG_PATH` to the directory containing the DLL.
 
@@ -26,7 +26,9 @@ npm.cmd ci
 npm.cmd run tauri dev
 ```
 
-The desktop window should say `Hello from Rust and SQLite …`. `npm.cmd run dev` starts a browser preview for frontend-only changes.
+Choose **Open directory**, then select a file or folder inside it. **Add tag** acts on the selected item. **Recursive apply** tags a selected folder and its current contents in one operation. To open directly on an archive, build the desktop executable and pass the directory as its first argument, for example `src-tauri\target\debug\tag-drive.exe 'D:\Archive'`.
+
+`npm.cmd run dev` starts a browser preview for frontend-only changes.
 
 | Command                                                                                   | Purpose                                                                        |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -39,6 +41,15 @@ The desktop window should say `Hello from Rust and SQLite …`. `npm.cmd run dev
 | `npm.cmd run tauri build -- --debug --no-bundle`                                          | Build a desktop executable without generating an installer.                    |
 
 `npm ci` also activates the Husky `commit-msg` hook. Commitlint checks Conventional Commits, such as `docs: explain the mount layout`.
+
+## WinFsp development smoke test
+
+Use disposable files with distinct names. The example mounts a fixed tree on a free drive letter. Press Enter to unmount it. Add `--check` after the Cargo argument separator to compare source and mounted bytes, test offset reads and rejected writes, and unmount automatically.
+
+```powershell
+$env:Path = "${env:ProgramFiles(x86)}\WinFsp\bin;$env:Path"
+cargo run --manifest-path src-tauri/Cargo.toml --example mount_smoke -- 'D:\Fixture\Film 珍藏.mp4' 'D:\Fixture\日本 sample.bmp'
+```
 
 ## Project layout
 

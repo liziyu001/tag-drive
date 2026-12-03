@@ -62,6 +62,20 @@
     });
   }
 
+  function applyRecursively() {
+    return act(async () => {
+      const result = await invoke<{ selected: SelectedItem; count: number }>(
+        'recursive_apply',
+        {
+          name,
+        },
+      );
+      selected = result.selected;
+      name = '';
+      message = `Tagged ${result.count.toLocaleString()} ${result.count === 1 ? 'item' : 'items'}.`;
+    });
+  }
+
   onMount(() => {
     if (desktop) void openDirectory(true);
   });
@@ -80,8 +94,10 @@
       <h2 id="directory-heading">Opened directory</h2>
       <p class="path">{directory.path}</p>
       <p>
-        {directory.scan.files.toLocaleString()} files,
-        {directory.scan.folders.toLocaleString()} folders
+        {directory.scan.files.toLocaleString()}
+        {directory.scan.files === 1 ? 'file' : 'files'},
+        {directory.scan.folders.toLocaleString()}
+        {directory.scan.folders === 1 ? 'folder' : 'folders'}
         {#if directory.scan.unreadable}
           · {directory.scan.unreadable.toLocaleString()} unreadable paths
         {/if}
@@ -129,6 +145,15 @@
         <label for="tag-name">Tag name</label>
         <input id="tag-name" bind:value={name} disabled={busy} />
         <button type="submit" disabled={busy || !name.trim()}>Add tag</button>
+        {#if selected.folder}
+          <button
+            type="button"
+            disabled={busy || !name.trim()}
+            onclick={applyRecursively}
+          >
+            Recursive apply
+          </button>
+        {/if}
       </form>
     </section>
   {/if}

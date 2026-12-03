@@ -8,12 +8,12 @@ Open Tag Drive on an archive directory, analyze its subtree, and use that direct
 
 ## Architecture
 
-| Capability | Implementation boundary |
-| --- | --- |
-| `tag-catalog` | One versioned SQLite database holds tracked items, their last known paths and available filesystem identities, tags, and assignments. Rust validates paths and applies assignment changes transactionally. |
-| `tag-search` | Rust validates queries and matches direct assignments. History stores expressions. Search results carry item identity, path, and kind for both the desktop and mounting. |
-| `mounted-drive` | A pure Rust projection builds a snapshot of virtual entries. WinFsp serves that snapshot. Its file callbacks open originals read-only and read by offset. Where possible, verify recorded identity before opening a source. |
-| `desktop-controls` | Svelte and TypeScript call Tauri commands for tagging, searches, and mounting. The app provides native pickers, history, status, and errors. Explorer handles media browsing. |
+| Capability         | Implementation boundary                                                                                                                                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tag-catalog`      | One versioned SQLite database holds tracked items, their last known paths and available filesystem identities, tags, and assignments. Rust validates paths and applies assignment changes transactionally.                  |
+| `tag-search`       | Rust validates queries and matches direct assignments. History stores expressions. Search results carry item identity, path, and kind for both the desktop and mounting.                                                    |
+| `mounted-drive`    | A pure Rust projection builds a snapshot of virtual entries. WinFsp serves that snapshot. Its file callbacks open originals read-only and read by offset. Where possible, verify recorded identity before opening a source. |
+| `desktop-controls` | Svelte and TypeScript call Tauri commands for tagging, searches, and mounting. The app provides native pickers, history, status, and errors. Explorer handles media browsing.                                               |
 
 Use native Rust path types through filesystem operations. Preserve spelling through storage and display. Use Windows name comparison for mounted collisions and define tag comparison independently. Run filesystem work off the UI thread. Keep the projected tree independent of WinFsp and Tauri so its rules can be tested without a drive. Freeze the mount's entries, names, and source mapping. File bytes are read on demand, so a source changed or removed externally can affect readability before remount.
 
@@ -33,12 +33,12 @@ Use native Rust path types through filesystem operations. Preserve spelling thro
 
 ## Risks and mitigations
 
-| Risk | Verification or mitigation |
-| --- | --- |
-| WinFsp compiles but fails at runtime | Mount a fixed mixed-language tree first. Verify runtime discovery, Explorer enumeration, offset reads, and clean unmount on Windows. |
-| Paths collide after skipping unmatched ancestors | Test same-name, case-only, file-versus-folder, and pre-suffixed collisions within each mounted directory. |
-| Unplugging an archive looks like deleting its files | Reconcile only reachable roots. Preserve records when I/O, permissions, or an incomplete scan prevent confirmation. |
-| A duplicate or replacement receives another file's tags | Prefer known filesystem identity to a same-path replacement. Require corroborating evidence before relinking a hash match. Test identical bytes at distinct paths. |
+| Risk                                                          | Verification or mitigation                                                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| WinFsp compiles but fails at runtime                          | Mount a fixed mixed-language tree first. Verify runtime discovery, Explorer enumeration, offset reads, and clean unmount on Windows.                                     |
+| Paths collide after skipping unmatched ancestors              | Test same-name, case-only, file-versus-folder, and pre-suffixed collisions within each mounted directory.                                                                |
+| Unplugging an archive looks like deleting its files           | Reconcile only reachable roots. Preserve records when I/O, permissions, or an incomplete scan prevent confirmation.                                                      |
+| A duplicate or replacement receives another file's tags       | Prefer known filesystem identity to a same-path replacement. Require corroborating evidence before relinking a hash match. Test identical bytes at distinct paths.       |
 | A player reads while the catalog changes or a source vanishes | Share an immutable mount snapshot with callbacks. Open originals read-only and return filesystem errors for unavailable sources. Validate through an independent player. |
 
 ## Verification commands
