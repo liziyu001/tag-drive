@@ -1,0 +1,90 @@
+use std::{
+    fs,
+    io::{Read, Seek, SeekFrom},
+};
+
+use crate::catalog::{Catalog, Scope};
+
+use super::mount_query;
+
+#[test]
+#[ignore = "requires the installed WinFsp driver and a free Windows drive letter"]
+fn mount_snapshot_serves_catalog_results_until_remount() {
+    let fixture = tempfile::tempdir().unwrap();
+    let archive = fixture.path().join("archive");
+    let data = archive.join("日本映画");
+    let left = data.join("video").join("cut A");
+    let right = data.join("video").join("cut B");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    let first = left.join("Film.mkv");
+    let second = right.join("Film.mkv");
+    let missing = right.join("珍藏.txt");
+    fs::write(&first, b"0123456789").unwrap();
+    fs::write(&second, b"other film").unwrap();
+    fs::write(&missing, b"missing fixture").unwrap();
+    let database = fixture.path().join("catalog.sqlite3");
+    let scope = Scope::open(&archive).unwrap();
+    let mut catalog = Catalog::open(&database).unwrap();
+    for path in [&data, &first, &second, &missing] {
+        catalog
+            .edit_tag(&scope.item(path).unwrap(), "keep", true)
+            .unwrap();
+    }
+    fs::remove_file(&missing).unwrap();
+
+    let drive = mount_query(&database, &archive, "+keep").unwrap();
+    let root = drive.root().to_owned();
+    let folder = root.join("日本映画");
+    let first_view = folder.join("Film.mkv");
+    let second_view = folder.join("Film (2).mkv");
+    assert!(folder.is_dir());
+    assert!(!folder.join("video").exists());
+    assert_eq!(fs::read(folder.join("fILm.MKV")).unwrap(), b"0123456789");
+    assert_eq!(fs::read(&second_view).unwrap(), b"other film");
+    assert!(fs::File::open(folder.join("珍藏.txt")).is_err());
+    let mut opened = fs::File::open(&first_view).unwrap();
+    opened.seek(SeekFrom::Start(5)).unwrap();
+    let mut tail = Vec::new();
+    opened.read_to_end(&mut tail).unwrap();
+    assert_eq!(tail, b"56789");
+    drop(opened);
+    assert!(
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&first_view)
+            .is_err()
+    );
+    assert!(fs::rename(&first_view, folder.join("renamed.mkv")).is_err());
+    assert!(fs::remove_file(&first_view).is_err());
+
+    catalog
+        .edit_tag(&scope.item(&first).unwrap(), "keep", false)
+        .unwrap();
+    assert_eq!(fs::read(&first_view).unwrap(), b"0123456789");
+
+    let saved = second.with_file_name("original.mkv");
+    fs::rename(&second, &saved).unwrap();
+    fs::write(&second, b"other film").unwrap();
+    assert!(
+        fs::read(&second_view).is_err(),
+        "a replacement must not stand in for the mounted file"
+    );
+    fs::remove_file(&second).unwrap();
+    fs::rename(&saved, &second).unwrap();
+    drop(drive);
+    assert!(!root.exists());
+
+    let new = mount_query(&database, &archive, "+keep").unwrap();
+    let new_folder = new.root().join("日本映画");
+    assert_eq!(
+        fs::read(new_folder.join("Film.mkv")).unwrap(),
+        b"other film"
+    );
+    assert!(!new_folder.join("Film (2).mkv").exists());
+    assert_eq!(fs::read(first).unwrap(), b"0123456789");
+    drop(new);
+
+    let empty = mount_query(&database, &archive, "+unmatched").unwrap();
+    assert_eq!(fs::read_dir(empty.root()).unwrap().count(), 0);
+}

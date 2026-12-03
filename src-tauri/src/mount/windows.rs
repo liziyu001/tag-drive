@@ -1,11 +1,16 @@
-use std::ffi::{OsStr, OsString, c_void};
-use std::fs::{self, File};
+use std::ffi::c_void;
+use std::fs::File;
 use std::io;
-use std::os::windows::{ffi::OsStringExt, fs::FileExt};
+use std::os::windows::{ffi::OsStrExt, fs::FileExt, io::AsRawHandle};
 use std::path::{Path, PathBuf};
-use windows::Win32::Foundation::{ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_GEN_FAILURE};
-use windows::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY, GetLogicalDrives,
+
+use ::windows::Win32::Foundation::{
+    ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE, ERROR_GEN_FAILURE,
+    ERROR_NOT_SUPPORTED, FILETIME, HANDLE,
+};
+use ::windows::Win32::Storage::FileSystem::{
+    BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
+    GetFileInformationByHandle, GetLogicalDrives,
 };
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
@@ -14,64 +19,45 @@ use winfsp::filesystem::{
 use winfsp::host::{FileSystemHost, VolumeParams};
 use winfsp::{FspError, U16CStr};
 
-pub const FIXTURE_DIRECTORY: &str = "日本映画-修復版";
+use super::names::compare_names;
+use super::projection::{ProjectedEntry, children};
 
-pub struct FixtureMount {
+pub struct MountedDrive {
     root: PathBuf,
-    _host: FileSystemHost<Fixture>,
+    _host: FileSystemHost<Snapshot>,
 }
 
-impl FixtureMount {
-    pub fn open(paths: &[PathBuf]) -> Result<Self, Box<dyn std::error::Error>> {
-        let mut entries = vec![
-            Entry::directory(PathBuf::from("\\")),
-            Entry::directory(Path::new("\\").join(FIXTURE_DIRECTORY)),
-        ];
-        for path in paths {
-            let name = path.file_name().ok_or("fixture file has no name")?;
-            let virtual_path = entries[1].path.join(name);
-            let source = path.canonicalize()?;
-            let metadata = fs::metadata(&source)?;
-            if !metadata.is_file() || entries.iter().any(|entry| entry.path == virtual_path) {
-                return Err("fixture inputs must be files with distinct names".into());
-            }
-            entries.push(Entry {
-                path: virtual_path,
-                source: Some(source),
-                info: FileInfo {
-                    file_attributes: FILE_ATTRIBUTE_READONLY.0,
-                    allocation_size: metadata.len().div_ceil(4096) * 4096,
-                    file_size: metadata.len(),
-                    index_number: (entries.len() + 1) as u64,
-                    ..FileInfo::default()
-                },
-            });
-        }
+impl MountedDrive {
+    pub(super) fn open(entries: Vec<ProjectedEntry>) -> Result<Self, String> {
         winfsp::winfsp_init()
-            .map_err(|_| "could not load WinFsp; add its bin directory to PATH")?;
-        // SAFETY: GetLogicalDrives has no arguments and returns a process-visible bit mask.
+            .map_err(|_| "Could not load WinFsp. Install it and add its bin directory to PATH.")?;
+        // SAFETY: GetLogicalDrives takes no arguments and returns a bit mask.
         let used = unsafe { GetLogicalDrives() };
         if used == 0 {
-            return Err(io::Error::last_os_error().into());
+            return Err(io::Error::last_os_error().to_string());
         }
-        let letter = (3..26)
+        let index = (3..26)
             .rev()
             .find(|index| used & (1 << index) == 0)
-            .ok_or("no free drive letter")?;
-        let letter = char::from(b'A' + letter as u8);
+            .ok_or("No free drive letter.")?;
+        let letter = char::from(b'A' + index as u8);
         let mut params = VolumeParams::new();
         params
             .sector_size(512)
             .sectors_per_allocation_unit(8)
             .max_component_length(255)
             .read_only_volume(true)
-            .case_sensitive_search(true)
+            .case_sensitive_search(false)
             .case_preserved_names(true)
             .unicode_on_disk(true)
             .filesystem_name("TagDrive");
-        let mut host: FileSystemHost<Fixture> = FileSystemHost::new(params, Fixture(entries))?;
-        host.mount(&format!("{letter}:"))?;
-        host.start()?;
+        let mut host: FileSystemHost<Snapshot> =
+            FileSystemHost::new(params, Snapshot::new(entries))
+                .map_err(|error| format!("Could not create a WinFsp filesystem: {error:?}"))?;
+        host.mount(&format!("{letter}:"))
+            .map_err(|error| format!("Could not mount {letter}: {error:?}"))?;
+        host.start()
+            .map_err(|error| format!("Could not start the mounted drive: {error:?}"))?;
         Ok(Self {
             root: PathBuf::from(format!("{letter}:\\")),
             _host: host,
@@ -83,36 +69,162 @@ impl FixtureMount {
     }
 }
 
-struct Entry {
-    path: PathBuf,
-    source: Option<PathBuf>,
-    info: FileInfo,
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    volume: u32,
+    index: u64,
+    created: u64,
 }
 
-impl Entry {
-    fn directory(path: PathBuf) -> Self {
-        let index_number = if path.parent().is_none() { 1 } else { 2 };
-        Self {
-            path,
-            source: None,
-            info: FileInfo {
-                file_attributes: FILE_ATTRIBUTE_DIRECTORY.0,
-                index_number,
-                ..FileInfo::default()
-            },
+fn file_details(file: &File) -> Result<(FileIdentity, BY_HANDLE_FILE_INFORMATION), u32> {
+    let mut details = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: File owns the live handle and details is initialized, writable storage.
+    unsafe { GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut details) }.map_err(
+        |error| match FspError::from(error) {
+            FspError::WIN32(code) => code,
+            _ => ERROR_GEN_FAILURE.0,
+        },
+    )?;
+    if details.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0 {
+        return Err(ERROR_DIRECTORY.0);
+    }
+    let index = join_words(details.nFileIndexHigh, details.nFileIndexLow);
+    if index == 0 {
+        return Err(ERROR_NOT_SUPPORTED.0);
+    }
+    Ok((
+        FileIdentity {
+            volume: details.dwVolumeSerialNumber,
+            index,
+            created: file_time(details.ftCreationTime),
+        },
+        details,
+    ))
+}
+
+fn join_words(high: u32, low: u32) -> u64 {
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+fn file_time(time: FILETIME) -> u64 {
+    join_words(time.dwHighDateTime, time.dwLowDateTime)
+}
+
+fn io_code(error: io::Error) -> u32 {
+    error
+        .raw_os_error()
+        .map_or(ERROR_GEN_FAILURE.0, |code| code as u32)
+}
+
+struct Source {
+    path: PathBuf,
+    identity: Result<FileIdentity, u32>,
+}
+
+impl Source {
+    fn capture(path: PathBuf, info: &mut FileInfo) -> Self {
+        let identity = File::open(&path)
+            .map_err(io_code)
+            .and_then(|file| file_details(&file))
+            .map(|(identity, details)| {
+                info.file_size = join_words(details.nFileSizeHigh, details.nFileSizeLow);
+                info.allocation_size = info.file_size.div_ceil(4096) * 4096;
+                info.creation_time = identity.created;
+                info.last_access_time = file_time(details.ftLastAccessTime);
+                info.last_write_time = file_time(details.ftLastWriteTime);
+                info.change_time = info.last_write_time;
+                identity
+            });
+        Self { path, identity }
+    }
+
+    fn open(&self) -> winfsp::Result<File> {
+        let identity = self.identity.map_err(FspError::WIN32)?;
+        let file = File::open(&self.path).map_err(|error| FspError::WIN32(io_code(error)))?;
+        if file_details(&file).map_err(FspError::WIN32)?.0 != identity {
+            return Err(ERROR_FILE_NOT_FOUND.into());
         }
+        Ok(file)
     }
 }
 
-struct Fixture(Vec<Entry>);
+struct Entry {
+    name: Vec<u16>,
+    parent: usize,
+    children: Vec<usize>,
+    source: Option<Source>,
+    info: FileInfo,
+}
 
-impl Fixture {
+struct Snapshot(Vec<Entry>);
+
+impl Snapshot {
+    fn new(projected: Vec<ProjectedEntry>) -> Self {
+        let siblings = children(&projected);
+        let mut entries: Vec<_> = projected
+            .into_iter()
+            .zip(siblings)
+            .enumerate()
+            .map(|(index, (entry, children))| {
+                let mut info = FileInfo {
+                    file_attributes: if entry.source.is_some() {
+                        FILE_ATTRIBUTE_READONLY.0
+                    } else {
+                        FILE_ATTRIBUTE_DIRECTORY.0
+                    },
+                    index_number: (index + 1) as u64,
+                    ..FileInfo::default()
+                };
+                let source = entry.source.map(|path| Source::capture(path, &mut info));
+                Entry {
+                    name: entry.name.encode_wide().collect(),
+                    parent: entry.parent,
+                    children,
+                    source,
+                    info,
+                }
+            })
+            .collect();
+        for index in 0..entries.len() {
+            let mut children = std::mem::take(&mut entries[index].children);
+            children.sort_unstable_by(|&a, &b| compare_names(&entries[a].name, &entries[b].name));
+            entries[index].children = children;
+        }
+        Self(entries)
+    }
+
     fn index(&self, name: &U16CStr) -> winfsp::Result<usize> {
-        let path = PathBuf::from(OsString::from_wide(name.as_slice()));
-        self.0
-            .iter()
-            .position(|entry| entry.path == path)
-            .ok_or(ERROR_FILE_NOT_FOUND.into())
+        let mut index = 0;
+        for part in name
+            .as_slice()
+            .split(|&unit| unit == u16::from(b'\\'))
+            .filter(|part| !part.is_empty())
+        {
+            let children = &self.0[index].children;
+            let position = children
+                .binary_search_by(|&child| compare_names(&self.0[child].name, part))
+                .map_err(|_| FspError::from(ERROR_FILE_NOT_FOUND))?;
+            index = children[position];
+        }
+        Ok(index)
+    }
+
+    fn normalized_name(&self, mut index: usize) -> Vec<u16> {
+        let mut parts = Vec::new();
+        while index != 0 {
+            let entry = &self.0[index];
+            parts.push(entry.name.as_slice());
+            index = entry.parent;
+        }
+        let slash = u16::from(b'\\');
+        if parts.is_empty() {
+            return vec![slash];
+        }
+        parts
+            .into_iter()
+            .rev()
+            .flat_map(|part| std::iter::once(slash).chain(part.iter().copied()))
+            .collect()
     }
 }
 
@@ -122,15 +234,7 @@ struct Handle {
     directory: DirBuffer,
 }
 
-fn io_error(error: io::Error) -> FspError {
-    FspError::WIN32(
-        error
-            .raw_os_error()
-            .map_or(ERROR_GEN_FAILURE.0, |code| code as u32),
-    )
-}
-
-impl FileSystemContext for Fixture {
+impl FileSystemContext for Snapshot {
     type FileContext = Handle;
 
     fn get_security_by_name(
@@ -155,13 +259,13 @@ impl FileSystemContext for Fixture {
     ) -> winfsp::Result<Handle> {
         let index = self.index(name)?;
         let entry = &self.0[index];
+        let normalized = self.normalized_name(index);
+        if std::mem::size_of_val(normalized.as_slice()) > usize::from(info.normalized_name_size()) {
+            return Err(ERROR_FILENAME_EXCED_RANGE.into());
+        }
+        let file = entry.source.as_ref().map(Source::open).transpose()?;
         *info.as_mut() = entry.info.clone();
-        let file = entry
-            .source
-            .as_ref()
-            .map(File::open)
-            .transpose()
-            .map_err(io_error)?;
+        info.set_normalized_name(&normalized, None);
         Ok(Handle {
             index,
             file,
@@ -177,9 +281,13 @@ impl FileSystemContext for Fixture {
     }
 
     fn get_volume_info(&self, info: &mut VolumeInfo) -> winfsp::Result<()> {
-        info.total_size = self.0.iter().map(|entry| entry.info.allocation_size).sum();
+        info.total_size = self
+            .0
+            .iter()
+            .map(|entry| entry.info.allocation_size)
+            .fold(0, u64::saturating_add);
         info.free_size = 0;
-        info.set_volume_label("Tag Drive Fixture");
+        info.set_volume_label("Tag Drive");
         Ok(())
     }
 
@@ -188,7 +296,9 @@ impl FileSystemContext for Fixture {
             .file
             .as_ref()
             .ok_or(FspError::WIN32(ERROR_DIRECTORY.0))?;
-        let count = file.seek_read(buffer, offset).map_err(io_error)?;
+        let count = file
+            .seek_read(buffer, offset)
+            .map_err(|error| FspError::WIN32(io_code(error)))?;
         Ok(count as u32)
     }
 
@@ -199,18 +309,18 @@ impl FileSystemContext for Fixture {
         marker: DirMarker<'_>,
         buffer: &mut [u8],
     ) -> winfsp::Result<u32> {
-        let path = &self.0[handle.index].path;
-        if let Ok(directory) = handle.directory.acquire(marker.is_none(), None) {
-            for child in self
-                .0
-                .iter()
-                .filter(|entry| entry.path.parent() == Some(path))
-            {
-                let mut info = DirInfo::<255>::new();
-                info.set_name(child.path.file_name().unwrap_or(OsStr::new("")))?;
-                *info.file_info_mut() = child.info.clone();
-                directory.write(&mut info)?;
+        match handle.directory.acquire(marker.is_none(), None) {
+            Ok(directory) => {
+                for &index in &self.0[handle.index].children {
+                    let child = &self.0[index];
+                    let mut info = DirInfo::<255>::new();
+                    info.set_name_raw(child.name.as_slice())?;
+                    *info.file_info_mut() = child.info.clone();
+                    directory.write(&mut info)?;
+                }
             }
+            Err(FspError::NTSTATUS(0)) => (), // WinFsp already holds the cached listing.
+            Err(error) => return Err(error),
         }
         Ok(handle.directory.read(marker, buffer))
     }

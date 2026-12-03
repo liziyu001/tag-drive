@@ -1,4 +1,6 @@
 mod catalog;
+#[cfg(windows)]
+pub mod mount;
 mod tag_search;
 
 use std::{

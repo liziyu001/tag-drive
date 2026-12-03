@@ -60,12 +60,17 @@ Use spaces or commas between terms. Quote names containing spaces, commas, or qu
 
 ## WinFsp development smoke test
 
-Use disposable files with distinct names. The example mounts a fixed tree on a free drive letter. Press Enter to unmount it. Add `--check` after the Cargo argument separator to compare source and mounted bytes, test offset reads and rejected writes, and unmount automatically.
+The development command mounts either disposable fixture files or a real catalog query on a free drive letter. Press Enter to unmount. The query mount skips nonmatching folders and gives colliding entries numeric suffixes. Its layout stays fixed until remount.
 
 ```powershell
 $env:Path = "${env:ProgramFiles(x86)}\WinFsp\bin;$env:Path"
 cargo run --manifest-path src-tauri/Cargo.toml --example mount_smoke -- 'D:\Fixture\Film 珍藏.mp4' 'D:\Fixture\日本 sample.bmp'
+
+$catalog = Join-Path $env:LOCALAPPDATA 'io.tagdrive.desktop\catalog.sqlite3'
+cargo run --manifest-path src-tauri/Cargo.toml --example mount_smoke -- --query $catalog 'D:\Archive' '+film -duplicate'
 ```
+
+For fixture mode, use files with distinct names. Add `--check` after the Cargo argument separator to compare source and mounted bytes, test offset reads and rejected writes, and unmount automatically. Run the live catalog mount test with `cargo test --manifest-path src-tauri/Cargo.toml --lib mount_snapshot --locked -- --ignored`.
 
 ## Project layout
 

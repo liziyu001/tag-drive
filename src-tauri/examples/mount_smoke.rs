@@ -1,8 +1,4 @@
 #[cfg(windows)]
-#[path = "../src/mount/windows.rs"]
-mod mount;
-
-#[cfg(windows)]
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     use std::{
         ffi::OsStr,
@@ -10,14 +6,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         io::{Read, Seek, SeekFrom},
         path::PathBuf,
     };
+    use tag_drive_lib::mount;
 
     let mut args = std::env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == OsStr::new("--query")).is_some() {
+        let database = args
+            .next()
+            .ok_or("usage: mount_smoke --query <catalog> <directory> [expression]")?;
+        let directory = args.next().ok_or("Select a directory for the query.")?;
+        let expression = args
+            .next()
+            .unwrap_or_default()
+            .into_string()
+            .map_err(|_| "The query must be text.")?;
+        if args.next().is_some() {
+            return Err("Pass the whole query expression as one argument.".into());
+        }
+        let drive = mount::mount_query(database.as_ref(), directory.as_ref(), &expression)?;
+        println!("Mounted {}", drive.root().display());
+        println!("Press Enter to unmount.");
+        std::io::stdin().read_line(&mut String::new())?;
+        return Ok(());
+    }
     let check = args.next_if(|arg| arg == OsStr::new("--check")).is_some();
     let paths: Vec<PathBuf> = args.map(PathBuf::from).collect();
     if paths.is_empty() {
         return Err("usage: mount_smoke [--check] <fixture file> [fixture file …]".into());
     }
-    let drive = mount::FixtureMount::open(&paths)?;
+    let drive = mount::mount_fixture(&paths)?;
     println!("Mounted {}", drive.root().display());
     if check {
         let directory = drive.root().join(mount::FIXTURE_DIRECTORY);

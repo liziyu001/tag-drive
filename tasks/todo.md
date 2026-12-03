@@ -60,31 +60,31 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 7. Project the matching hierarchy
 
-- [ ] **Deliverable** — Build the drive tree from a list of matched item identities, paths, and kinds.
-- [ ] **Acceptance** — Always include level-zero root, including for empty and excluding queries. Put each match directly under its nearest matching ancestor, or root if none matches. Keep empty matched folders and skip nonmatching intermediate folders, including shared ancestors.
-- [ ] **Verify** — Run `mount_projection` tests for the `data/video/films` example, a singleton, empty results, multiple source roots, and mixed-language paths.
+- [x] **Deliverable** — Build the drive tree from a list of matched item identities, paths, and kinds.
+- [x] **Acceptance** — Always include level-zero root, including for empty and excluding queries. Put each match directly under its nearest matching ancestor, or root if none matches. Keep empty matched folders and skip nonmatching intermediate folders, including shared ancestors.
+- [x] **Verify** — Run `mount_projection` tests for the `data/video/films` example, a singleton, empty results, multiple source roots, and mixed-language paths.
 
 **Depends on** Task 4. **Small** — `src-tauri/src/mount/projection.rs`, `src-tauri/src/lib.rs`.
 
 ## 8. Resolve mounted name collisions
 
-- [ ] **Deliverable** — Allocate unique Windows names after path shortening.
-- [ ] **Acceptance** — Handle equal names, case-only conflicts, existing suffixed names, and file-versus-folder conflicts. Reordering the same matches produces the same mounted names. Folder renaming carries its projected children with it and source names stay intact.
-- [ ] **Verify** — Run `mount_names` tests and check conflicting names in Explorer. Every matching entry remains reachable through its allocated name.
+- [x] **Deliverable** — Allocate unique Windows names after path shortening.
+- [x] **Acceptance** — Handle equal names, case-only conflicts, existing suffixed names, and file-versus-folder conflicts. Reordering the same matches produces the same mounted names. Folder renaming carries its projected children with it and source names stay intact.
+- [x] **Verify** — Run `mount_names` tests and check conflicting names in Explorer. Every matching entry remains reachable through its allocated name.
 
 **Depends on** Task 7. **Small** — `src-tauri/src/mount/names.rs`, `src-tauri/src/mount/projection.rs`.
 
 ## 9. Serve a query snapshot through WinFsp
 
-- [ ] **Deliverable** — Replace the fixed fixture with the projected results and keep the mapping alive for the duration of the mount.
-- [ ] **Acceptance** — Apps can browse and seek in mounted originals. Catalog changes leave mounted entries stable until remount. Missing items and identity mismatches fail safely without opening a replacement as the old item.
-- [ ] **Verify** — Run the `mount_snapshot` tests. Mount a real query on Windows, change a tag, and compare both mounts. Verify offset reads, missing and replaced sources, and a write attempt.
+- [x] **Deliverable** — Serve projected catalog results through the same adapter as the fixed fixture. Keep the mapping alive for the duration of the mount.
+- [x] **Acceptance** — Apps can browse and seek in mounted originals. Catalog changes leave mounted entries stable until remount. Missing items and identity mismatches fail safely without opening a replacement as the old item.
+- [x] **Verify** — Run the `mount_snapshot` tests. Mount a real query on Windows, change a tag, and compare both mounts. Verify offset reads, missing and replaced sources, and a write attempt.
 
 **Depends on** Tasks 1, 4, and 8. **Medium** — `src-tauri/src/mount/mod.rs`, `src-tauri/src/mount/windows.rs`, `src-tauri/src/lib.rs`, `src-tauri/examples/mount_smoke.rs`.
 
 ## Checkpoint after Tasks 7 to 9
 
-- [ ] Explorer shows the expected projected tree for live catalog data, and the source remains read-only through the mount. Run the checkpoint commands.
+- [x] Explorer shows the expected projected tree for live catalog data, and the source remains read-only through the mount. Run the checkpoint commands.
 
 ## 10. Control mounts from search history
 
