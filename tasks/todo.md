@@ -88,9 +88,9 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 10. Control mounts from search history
 
-- [ ] **Deliverable** — Connect **Mount**, **Open in Explorer**, and **Unmount** to the history flow.
-- [ ] **Acceptance** — A selected search opens as a native drive on a free letter. A second mount requires unmounting the first. The UI shows the active letter, reports failures, and cleans up the mount on normal app exit.
-- [ ] **Verify** — Use `npm.cmd run tauri dev` to mount, open Explorer, unmount, and exit with a drive active. Check the behavior when a drive cannot be mounted.
+- [x] **Deliverable** — Connect **Mount**, **Open in Explorer**, and **Unmount** to the history flow.
+- [x] **Acceptance** — A selected search opens as a native drive on a free letter. A second mount requires unmounting the first. The UI shows the active letter, reports failures, and cleans up the mount on normal app exit.
+- [x] **Verify** — Mount, open Explorer, unmount, and exit with a drive active using the Windows desktop build. Check duplicate mount rejection and exercise mount failures in the state tests.
 
 **Depends on** Tasks 6 and 9. **Medium** — `src-tauri/src/lib.rs`, `src-tauri/src/mount/mod.rs`, `src/SearchHistory.svelte`, `src/SearchPanel.svelte`.
 

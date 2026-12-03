@@ -1,5 +1,7 @@
 mod catalog;
 #[cfg(windows)]
+mod desktop_mount;
+#[cfg(windows)]
 pub mod mount;
 mod tag_search;
 
@@ -207,9 +209,12 @@ async fn remove_search(app: AppHandle, id: i64) -> Result<()> {
 }
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Mutex::new(Session::default()))
+        .manage(Mutex::new(Session::default()));
+    #[cfg(windows)]
+    let builder = builder.manage(Mutex::new(mount::MountState::default()));
+    builder
         .invoke_handler(tauri::generate_handler![
             open_directory,
             pick_item,
@@ -217,8 +222,22 @@ pub fn run() {
             recursive_apply,
             run_search,
             get_search_history,
-            remove_search
+            remove_search,
+            #[cfg(windows)]
+            desktop_mount::start_mount,
+            #[cfg(windows)]
+            desktop_mount::get_mount_info,
+            #[cfg(windows)]
+            desktop_mount::open_mount,
+            #[cfg(windows)]
+            desktop_mount::unmount_search
         ])
-        .run(tauri::generate_context!())
-        .expect("could not start Tag Drive");
+        .build(tauri::generate_context!())
+        .expect("could not start Tag Drive")
+        .run(|_app, _event| {
+            #[cfg(windows)]
+            if matches!(_event, tauri::RunEvent::Exit) {
+                desktop_mount::close_mount(_app);
+            }
+        });
 }

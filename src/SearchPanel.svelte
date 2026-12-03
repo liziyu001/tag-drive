@@ -9,6 +9,8 @@
   let busy = $state(false);
   let issue = $state('');
   let history = $state<HistoryEntry[]>([]);
+  type MountInfo = { root: string; directory: string; expression: string };
+  let mounted = $state<MountInfo | null>(null);
   let editId = $state<number | null>(null);
   let queryInput: HTMLInputElement;
 
@@ -67,8 +69,32 @@
     });
   }
 
+  function mountPast(entry: HistoryEntry) {
+    return perform(async () => {
+      mounted = await invoke<MountInfo>('start_mount', {
+        expression: entry.expression,
+      });
+    });
+  }
+
+  function openExplorer() {
+    return perform(async () => {
+      await invoke('open_mount');
+    });
+  }
+
+  function unmount() {
+    return perform(async () => {
+      await invoke('unmount_search');
+      mounted = null;
+    });
+  }
+
   onMount(() => {
-    void perform(refreshHistory);
+    void perform(async () => {
+      await refreshHistory();
+      mounted = await invoke<MountInfo | null>('get_mount_info');
+    });
   });
 </script>
 
@@ -114,10 +140,27 @@
     {/if}
   </p>
   {#if issue}<p role="alert">{issue}</p>{/if}
+  {#if mounted}
+    <div class="mount" aria-label="Mounted search">
+      <p>
+        <strong>{mounted.root}</strong>
+        <code>{mounted.expression || 'All tracked items'}</code>
+      </p>
+      <p>{mounted.directory}</p>
+      <button type="button" disabled={disabled || busy} onclick={openExplorer}>
+        Open in Explorer
+      </button>
+      <button type="button" disabled={disabled || busy} onclick={unmount}>
+        Unmount
+      </button>
+    </div>
+  {/if}
   <SearchHistory
     entries={history}
     disabled={disabled || busy}
     onRun={runPast}
+    onMountSearch={mountPast}
+    mounted={mounted !== null}
     onEdit={beginEdit}
     onDelete={deletePast}
   />
@@ -141,5 +184,11 @@
   button {
     font: inherit;
     padding: 0.25rem 0.5rem;
+  }
+  .mount {
+    border: 1px solid #a1a1aa;
+    border-radius: 0.25rem;
+    padding: 0.5rem 0.75rem;
+    overflow-wrap: anywhere;
   }
 </style>

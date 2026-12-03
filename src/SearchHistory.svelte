@@ -7,12 +7,16 @@
     entries,
     disabled,
     onRun,
+    onMountSearch,
+    mounted,
     onEdit,
     onDelete,
   }: {
     entries: HistoryEntry[];
     disabled: boolean;
     onRun: (entry: HistoryEntry) => void;
+    onMountSearch: (entry: HistoryEntry) => void;
+    mounted: boolean;
     onEdit: (entry: HistoryEntry) => void;
     onDelete: (entry: HistoryEntry) => void;
   } = $props();
@@ -34,6 +38,14 @@
             onclick={() => onRun(entry)}
           >
             Run
+          </button>
+          <button
+            type="button"
+            disabled={disabled || mounted}
+            aria-label={`Mount ${query}`}
+            onclick={() => onMountSearch(entry)}
+          >
+            Mount
           </button>
           <button
             type="button"

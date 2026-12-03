@@ -3,15 +3,24 @@ use std::fs::File;
 use std::io;
 use std::os::windows::{ffi::OsStrExt, fs::FileExt, io::AsRawHandle};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use ::windows::Win32::Foundation::{
     ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE, ERROR_GEN_FAILURE,
-    ERROR_NOT_SUPPORTED, FILETIME, HANDLE,
+    ERROR_NOT_SUPPORTED, ERROR_SUCCESS, FILETIME, HANDLE,
 };
 use ::windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
     GetFileInformationByHandle, GetLogicalDrives,
 };
+use ::windows::Win32::System::LibraryLoader::{
+    LOAD_LIBRARY_SEARCH_DEFAULT_DIRS, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LoadLibraryExW,
+};
+use ::windows::Win32::System::Registry::{
+    HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegGetValueW,
+};
+use ::windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+use ::windows::core::{HSTRING, PCWSTR, w};
 use winfsp::filesystem::{
     DirBuffer, DirInfo, DirMarker, FileInfo, FileSecurity, FileSystemContext, OpenFileInfo,
     VolumeInfo, WideNameInfo,
@@ -29,8 +38,7 @@ pub struct MountedDrive {
 
 impl MountedDrive {
     pub(super) fn open(entries: Vec<ProjectedEntry>) -> Result<Self, String> {
-        winfsp::winfsp_init()
-            .map_err(|_| "Could not load WinFsp. Install it and add its bin directory to PATH.")?;
+        load_winfsp()?;
         // SAFETY: GetLogicalDrives takes no arguments and returns a bit mask.
         let used = unsafe { GetLogicalDrives() };
         if used == 0 {
@@ -67,6 +75,91 @@ impl MountedDrive {
     pub fn root(&self) -> &Path {
         &self.root
     }
+
+    pub(super) fn open_explorer(&self) -> Result<(), String> {
+        let path = HSTRING::from(self.root.as_os_str());
+        // SAFETY: the open verb and drive path are null-terminated and live through the call.
+        let result = unsafe {
+            ShellExecuteW(
+                None,
+                w!("open"),
+                &path,
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if result.0 as isize <= 32 {
+            return Err(format!(
+                "Could not open {} in Explorer (shell error {}).",
+                self.root.display(),
+                result.0 as isize
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn load_winfsp() -> Result<(), String> {
+    static LOADED: Mutex<bool> = Mutex::new(false);
+    let mut loaded = LOADED.lock().map_err(|error| error.to_string())?;
+    if *loaded {
+        return Ok(());
+    }
+    let directory = installed_winfsp()
+        .ok_or("WinFsp is required to mount searches. Install WinFsp and try again.")?;
+    let dll = match std::env::consts::ARCH {
+        "x86_64" => "winfsp-x64.dll",
+        "aarch64" => "winfsp-a64.dll",
+        "x86" => "winfsp-x86.dll",
+        _ => return Err("WinFsp is unsupported on this Windows architecture.".into()),
+    };
+    let path = directory.join("bin").join(dll);
+    let filename = HSTRING::from(path.as_os_str());
+    // SAFETY: the fully qualified library path is from the machine installation registry.
+    // Keep the runtime loaded for the lifetime of the process and its filesystem callbacks.
+    unsafe {
+        LoadLibraryExW(
+            &filename,
+            None,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+        )
+    }
+    .map_err(|error| format!("Could not load WinFsp from {}: {error}", path.display()))?;
+    winfsp::winfsp_init().map_err(|error| format!("Could not initialize WinFsp: {error:?}"))?;
+    *loaded = true;
+    Ok(())
+}
+
+fn installed_winfsp() -> Option<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    for view in [RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY] {
+        let mut value = vec![0u16; 32_768];
+        let mut size = (value.len() * 2) as u32;
+        // SAFETY: value has size bytes of writable storage and size is an out parameter.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                w!("SOFTWARE\\WinFsp"),
+                w!("InstallDir"),
+                view | RRF_RT_REG_SZ,
+                None,
+                Some(value.as_mut_ptr().cast()),
+                Some(&mut size),
+            )
+        };
+        if status == ERROR_SUCCESS {
+            let end = value
+                .iter()
+                .position(|&unit| unit == 0)
+                .unwrap_or(value.len());
+            let path = PathBuf::from(OsString::from_wide(&value[..end]));
+            if path.is_absolute() {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

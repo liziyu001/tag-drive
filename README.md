@@ -58,12 +58,13 @@ Use spaces or commas between terms. Quote names containing spaces, commas, or qu
 
 **Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Choose **Edit**, change the expression, and press **Search** to save it. **Delete** removes only the history entry.
 
+Choose **Mount** on a history entry to reevaluate it in the opened directory and display the results as a read-only drive. **Open in Explorer** opens the drive at its assigned letter. **Unmount** releases it so you can mount another search. The projected layout is fixed until remount.
+
 ## WinFsp development smoke test
 
 The development command mounts either disposable fixture files or a real catalog query on a free drive letter. Press Enter to unmount. The query mount skips nonmatching folders and gives colliding entries numeric suffixes. Its layout stays fixed until remount.
 
 ```powershell
-$env:Path = "${env:ProgramFiles(x86)}\WinFsp\bin;$env:Path"
 cargo run --manifest-path src-tauri/Cargo.toml --example mount_smoke -- 'D:\Fixture\Film 珍藏.mp4' 'D:\Fixture\日本 sample.bmp'
 
 $catalog = Join-Path $env:LOCALAPPDATA 'io.tagdrive.desktop\catalog.sqlite3'

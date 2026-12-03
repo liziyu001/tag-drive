@@ -5,7 +5,46 @@ use std::{
 
 use crate::catalog::{Catalog, Scope};
 
-use super::mount_query;
+use super::{MountState, mount_fixture, mount_query};
+
+#[test]
+fn mount_state_stays_empty_after_failure() {
+    let mut state = MountState::default();
+    assert!(
+        state
+            .start("+keep".into(), "archive".into(), || Err(
+                "fixture failure".into()
+            ))
+            .is_err()
+    );
+    assert!(state.info().is_none());
+}
+
+#[test]
+#[ignore = "requires the installed WinFsp driver and a free Windows drive letter"]
+fn mount_state_refuses_a_second_drive_until_unmounted() {
+    let fixture = tempfile::tempdir().unwrap();
+    let path = fixture.path().join("file.txt");
+    fs::write(&path, b"fixture").unwrap();
+    let mut state = MountState::default();
+    let info = state
+        .start("+keep".into(), "archive".into(), || {
+            mount_fixture(std::slice::from_ref(&path))
+        })
+        .unwrap();
+    assert_eq!(state.info().unwrap().root, info.root);
+    assert!(
+        state
+            .start("other".into(), "archive".into(), || panic!(
+                "second mount should not start"
+            ))
+            .is_err()
+    );
+    assert_eq!(state.info().unwrap().expression, "+keep");
+    state.unmount();
+    assert!(state.info().is_none());
+    assert!(!std::path::Path::new(&info.root).exists());
+}
 
 #[test]
 #[ignore = "requires the installed WinFsp driver and a free Windows drive letter"]
