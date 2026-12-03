@@ -65,7 +65,7 @@ data/ [match]                               E:\
 
 If only `A.mkv` and `B.mkv` match, both appear directly under `E:\`.
 
-Resolve name collisions within each mounted directory after shortening the paths. Any suffix applies only to the mounted name.
+Resolve name collisions within each mounted directory after shortening the paths. Keep every matching item and allocate a distinct mounted name by adding a numeric suffix to collisions. Files and folders are named independently, including external subtitle files. Suffixes apply only to mounted names.
 
 ## Catalog identity and recovery
 
@@ -76,5 +76,3 @@ The archive is occasionally reorganized and files are renamed. It contains dupli
 3. Use an optional content hash for file recovery when filesystem identity cannot resolve the item. A hash match identifies the bytes. Relink only when the available evidence identifies a single candidate and rules out an existing copy as the match. Reuse the dangling-record rule if recovery fails. Directories use path and filesystem identity.
 
 Treat an offline or inaccessible source as unavailable. Clear a dangling record after the source is reachable and the item is confirmed missing after supported relinking.
-
-A proposed mount behavior is to apply a shared suffix to a movie's and its external subtitles' base names when resolving a collision so players can still pair them.

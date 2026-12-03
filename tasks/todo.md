@@ -70,7 +70,7 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 - [ ] **Deliverable** — Allocate unique Windows names after path shortening.
 - [ ] **Acceptance** — Handle equal names, case-only conflicts, existing suffixed names, and file-versus-folder conflicts. Reordering the same matches produces the same mounted names. Folder renaming carries its projected children with it and source names stay intact.
-- [ ] **Verify** — Run `mount_names` tests and check conflicting names in Explorer. If matched subtitle pairing is included, verify the paired suffix in a player.
+- [ ] **Verify** — Run `mount_names` tests and check conflicting names in Explorer. Every matching entry remains reachable through its allocated name.
 
 **Depends on** Task 7. **Small** — `src-tauri/src/mount/names.rs`, `src-tauri/src/mount/projection.rs`.
 

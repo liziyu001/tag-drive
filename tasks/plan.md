@@ -29,7 +29,7 @@ Use native Rust path types through filesystem operations. Preserve spelling thro
 
 - **Checkpoint 1.** Open by native folder picker or launch path. The directory analysis covers the selected subtree, and previously tracked items retain their assignments if the same subtree is opened through a parent or directly. Validate the scope in Rust using path components. Skip directory links and junctions during analysis and recursive apply so operations stay inside the scope. Report inaccessible branches and preserve their records. The fixed WinFsp fixture can prove mounting independently of catalog scope.
 - **Search.** Use `+tag` or a bare tag to require it, `-tag` to exclude it, and `|tag` for one any-of group. Quoted names preserve spaces and punctuation. Matching is exact and case-sensitive. A blank query finds all tracked items in the open directory, including records with zero tags. The graphical query picker remains deferred.
-- **Mount.** Choose a free drive letter and permit one active mounted search result. Use a repeatable collision suffix before a file extension. The capability map proposes a shared suffix for a movie and its external subtitles when both match. Decide the pairing rule in Task 8.
+- **Mount.** Choose a free drive letter and permit one active mounted search result. Resolve name collisions independently for each entry. Use a repeatable numeric suffix before a file extension and at the end of a folder name.
 
 ## Risks and mitigations
 
