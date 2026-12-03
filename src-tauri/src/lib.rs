@@ -151,7 +151,7 @@ async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<Select
 
 fn with_selected<T>(
     app: &AppHandle,
-    operation: impl FnOnce(&mut Catalog, Item) -> Result<T>,
+    operation: impl FnOnce(&mut Catalog, &Scope, Item) -> Result<T>,
 ) -> Result<T> {
     let state = app.state::<Mutex<Session>>();
     let session = state.lock().map_err(error)?;
@@ -164,13 +164,13 @@ fn with_selected<T>(
     if identity.is_some() && item.filesystem_identity()? != *identity {
         return Err("The selected item changed. Select it again.".into());
     }
-    operation(&mut catalog(app)?, item)
+    operation(&mut catalog(app)?, scope, item)
 }
 
 #[tauri::command]
 async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedItem> {
     background(move || {
-        with_selected(&app, |catalog, item| {
+        with_selected(&app, |catalog, _, item| {
             let tags = catalog.edit_tag(&item, &name, add)?;
             Ok(SelectedItem::new(item, tags))
         })
@@ -181,12 +181,22 @@ async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedIte
 #[tauri::command]
 async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult> {
     background(move || {
-        with_selected(&app, |catalog, item| {
+        with_selected(&app, |catalog, _, item| {
             let (count, tags) = catalog.recursive_apply(&item, &name)?;
             Ok(RecursiveResult {
                 selected: SelectedItem::new(item, tags),
                 count,
             })
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn save_recovery_fingerprint(app: AppHandle) -> Result<()> {
+    background(move || {
+        with_selected(&app, |catalog, scope, item| {
+            catalog.save_fingerprint(scope, &item)
         })
     })
     .await
@@ -228,6 +238,7 @@ pub fn run() {
             pick_item,
             edit_tag,
             recursive_apply,
+            save_recovery_fingerprint,
             run_search,
             get_search_history,
             remove_search,

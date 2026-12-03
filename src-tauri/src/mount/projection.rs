@@ -11,6 +11,7 @@ pub(super) struct ProjectedEntry {
     pub name: OsString,
     pub parent: usize,
     pub source: Option<PathBuf>,
+    pub source_identity: Option<Vec<u8>>,
 }
 
 impl ProjectedEntry {
@@ -19,6 +20,7 @@ impl ProjectedEntry {
             name: OsString::new(),
             parent: 0,
             source: None,
+            source_identity: None,
         }
     }
 }
@@ -49,6 +51,7 @@ pub(super) fn project(mut matches: Vec<(i64, Item)>) -> Vec<ProjectedEntry> {
                 .to_owned(),
             parent,
             source: (!item.folder).then(|| item.path.clone()),
+            source_identity: item.known_identity.clone(),
         }
     }));
     entries
@@ -76,6 +79,7 @@ mod tests {
             Item {
                 path: PathBuf::from(path),
                 folder,
+                known_identity: None,
             },
         )
     }

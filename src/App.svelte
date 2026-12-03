@@ -77,6 +77,13 @@
     });
   }
 
+  function saveFingerprint() {
+    return act(async () => {
+      await invoke('save_recovery_fingerprint');
+      message = 'Recovery fingerprint saved.';
+    });
+  }
+
   onMount(() => {
     if (desktop) void openDirectory(true);
   });
@@ -156,6 +163,11 @@
           </button>
         {/if}
       </form>
+      {#if !selected.folder}
+        <button disabled={busy} onclick={saveFingerprint}>
+          Save recovery fingerprint
+        </button>
+      {/if}
     </section>
   {/if}
 

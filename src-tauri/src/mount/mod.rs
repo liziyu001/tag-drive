@@ -94,6 +94,7 @@ pub fn mount_fixture(paths: &[PathBuf]) -> Result<MountedDrive> {
             name: FIXTURE_DIRECTORY.into(),
             parent: 0,
             source: None,
+            source_identity: None,
         },
     ];
     for path in paths {
@@ -106,6 +107,7 @@ pub fn mount_fixture(paths: &[PathBuf]) -> Result<MountedDrive> {
             name: name.to_owned(),
             parent: 1,
             source: Some(source),
+            source_identity: None,
         });
     }
     allocate_names(&mut entries);

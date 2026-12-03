@@ -1,7 +1,8 @@
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
-mod identity;
+mod fingerprint;
+pub(crate) mod identity;
 mod reconcile;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -24,6 +25,7 @@ pub struct Scan {
 pub struct Item {
     pub path: PathBuf,
     pub folder: bool,
+    pub known_identity: Option<Vec<u8>>,
 }
 
 impl Item {
@@ -57,6 +59,7 @@ impl Scope {
         Ok(Item {
             path,
             folder: metadata.is_dir(),
+            known_identity: None,
         })
     }
 
@@ -143,7 +146,7 @@ impl Catalog {
         let version: i64 = transaction
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
-        if !(0..=3).contains(&version) {
+        if !(0..=4).contains(&version) {
             return Err(format!("Unsupported catalog version {version}."));
         }
         if version == 0 {
@@ -177,6 +180,20 @@ impl Catalog {
                 )
                 .map_err(error)?;
         }
+        if version < 4 {
+            transaction
+                .execute_batch(
+                    "CREATE TABLE fingerprints (
+                    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+                    scope BLOB NOT NULL,
+                    size INTEGER NOT NULL,
+                    digest BLOB NOT NULL,
+                    modified TEXT NOT NULL
+                 );
+                 PRAGMA user_version = 4;",
+                )
+                .map_err(error)?;
+        }
         transaction.commit().map_err(error)?;
         connection
             .execute_batch("CREATE TEMP TABLE unavailable_items (id INTEGER PRIMARY KEY);")
@@ -198,7 +215,7 @@ impl Catalog {
         let mut statement = self
             .0
             .prepare(
-                "SELECT i.id, i.path, i.is_folder FROM items i
+                "SELECT i.id, i.path, i.is_folder, i.identity FROM items i
              WHERE (i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
                AND i.id NOT IN (SELECT id FROM unavailable_items)
                AND NOT EXISTS (
@@ -239,6 +256,7 @@ impl Catalog {
                 Item {
                     path: path_from_key(key)?,
                     folder: row.get(2).map_err(error)?,
+                    known_identity: row.get(3).map_err(error)?,
                 },
             ));
         }
@@ -450,5 +468,7 @@ pub fn error(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+#[cfg(test)]
+mod recovery_tests;
 #[cfg(test)]
 mod tests;

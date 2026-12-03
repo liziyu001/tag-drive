@@ -1,6 +1,6 @@
 # Tag Drive
 
-Tag Drive is a Windows desktop app for tagging an existing archive. The [capability map](spec/capability-map.md) describes the planned tag searches and read-only result drives in File Explorer.
+Tag Drive is a Windows desktop app for tagging an existing archive. The [capability map](spec/capability-map.md) describes tag searches and read-only result drives in File Explorer.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 - Rust stable through `rustup`, using the Windows MSVC toolchain. `rust-toolchain.toml` selects stable and requests `rustfmt` and Clippy.
 - LLVM with `libclang` to compile the WinFsp Rust bindings. On Windows, `winget install --id LLVM.LLVM --exact --source winget` installs it. Open a new terminal after installation. If Cargo still cannot find `libclang.dll`, point `LIBCLANG_PATH` at LLVM's `bin` directory. See the [bindgen prerequisites](https://rust-lang.github.io/rust-bindgen/requirements.html#windows).
 - Node.js 24.13 or newer, npm, and Git for Windows. Use `npm.cmd` in PowerShell if it blocks the npm PowerShell shim.
-- [WinFsp](https://winfsp.dev/rel/) is the Windows runtime for the mount example. SQLite is bundled by `rusqlite`.
+- [WinFsp](https://winfsp.dev/rel/) is the Windows runtime for mounting search results. SQLite is bundled by `rusqlite`.
 
 An existing `libclang.dll` also works with a local Cargo override. In the ignored `.cargo/config.toml`, set `LIBCLANG_PATH` to the directory containing the DLL.
 
@@ -59,6 +59,14 @@ Use spaces or commas between terms. Quote names containing spaces, commas, or qu
 **Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Choose **Edit**, change the expression, and press **Search** to save it. **Delete** removes only the history entry.
 
 Choose **Mount** on a history entry to reevaluate it in the opened directory and display the results as a read-only drive. **Open in Explorer** opens the drive at its assigned letter. **Unmount** releases it so you can mount another search. The projected layout is fixed until remount.
+
+## Moves and recovery
+
+When you open an archive, run a search, or mount a result, Tag Drive checks the tracked paths in the opened directory. A same-volume rename or move within that directory keeps the item's tags when the filesystem provides a matching ID. Older catalog entries capture IDs the first time Tag Drive finds them at their stored paths after upgrading.
+
+Select a file and choose **Save recovery fingerprint** to enable recovery if a move changes its filesystem ID. Tag Drive streams the file through SHA-256 and checks same-sized files for duplicates. Recovery requires a single untracked candidate at a different path in the same opened directory, with matching bytes and modification time. Open the directory where you saved the fingerprint to run that check. If you edit a file, save its fingerprint again while it's still at a known path.
+
+An unavailable disk or an incomplete scan leaves unconfirmed records in the catalog. Once a check confirms that a source is gone from the opened directory and recovery finds no eligible match, Tag Drive removes its catalog record and tags. Open the common parent directory when searching after a move between subfolders so Tag Drive can look in both places.
 
 ## WinFsp development smoke test
 

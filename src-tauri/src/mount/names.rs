@@ -149,6 +149,7 @@ mod tests {
                         Item {
                             path: PathBuf::from(path),
                             folder,
+                            known_identity: None,
                         },
                     )
                 })
@@ -184,6 +185,7 @@ mod tests {
                 name: name.clone().into(),
                 parent: 0,
                 source: Some(Path::new(source).join(&name)),
+                source_identity: None,
             });
         }
         allocate_names(&mut entries);

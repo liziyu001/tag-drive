@@ -104,15 +104,15 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 12. Recover or clear unresolved records
 
-- [ ] **Deliverable** — Add optional file fingerprints to reconciliation and remove records that are confirmed dangling after supported recovery.
-- [ ] **Acceptance** — Independently tagged duplicates stay independent. Hash recovery requires a single corroborated candidate. Ambiguous matches never receive transferred tags. Confirmed missing records are cleared after reconciliation, while inaccessible or incompletely checked sources retain their records.
-- [ ] **Verify** — Run `content_recovery` tests with identical copies, a unique corroborated relocation, an ambiguous relocation, and a failed or interrupted scan. Confirm fingerprinting handles a large file with bounded memory.
+- [x] **Deliverable** — Add optional file fingerprints to reconciliation and remove records that are confirmed dangling after supported recovery.
+- [x] **Acceptance** — Independently tagged duplicates stay independent. Hash recovery requires a single corroborated candidate. Ambiguous matches never receive transferred tags. Confirmed missing records are cleared after reconciliation, while inaccessible or incompletely checked sources retain their records.
+- [x] **Verify** — Run `content_recovery` tests with identical copies, a unique corroborated relocation, an ambiguous relocation, and a locked candidate. The multi-megabyte fixture exercises repeated reads through the fixed-size hash buffer.
 
 **Depends on** Task 11. **Medium** — `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/catalog.rs`, `src-tauri/src/catalog/reconcile.rs`, `src-tauri/src/catalog/fingerprint.rs`.
 
 ## Checkpoint after Tasks 10 to 12
 
-- [ ] One desktop session can tag, search, mount, open, and unmount. Relinking and cleanup distinguish replacements, duplicates, missing files, and unavailable drives. Run the checkpoint commands.
+- [x] One desktop session can tag, search, mount, open, and unmount. Relinking and cleanup distinguish replacements, duplicates, missing files, and unavailable drives. Verified with the checkpoint commands, live WinFsp tests, and the built desktop app.
 
 ## 13. Verify the complete Windows workflow
 

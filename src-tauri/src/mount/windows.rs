@@ -212,13 +212,17 @@ fn io_code(error: io::Error) -> u32 {
 struct Source {
     path: PathBuf,
     identity: Result<FileIdentity, u32>,
+    catalog_identity: Option<Vec<u8>>,
 }
 
 impl Source {
-    fn capture(path: PathBuf, info: &mut FileInfo) -> Self {
+    fn capture(path: PathBuf, catalog_identity: Option<Vec<u8>>, info: &mut FileInfo) -> Self {
         let identity = File::open(&path)
             .map_err(io_code)
-            .and_then(|file| file_details(&file))
+            .and_then(|file| {
+                verify_identity(&file, catalog_identity.as_deref())?;
+                file_details(&file)
+            })
             .map(|(identity, details)| {
                 info.file_size = join_words(details.nFileSizeHigh, details.nFileSizeLow);
                 info.allocation_size = info.file_size.div_ceil(4096) * 4096;
@@ -228,17 +232,34 @@ impl Source {
                 info.change_time = info.last_write_time;
                 identity
             });
-        Self { path, identity }
+        Self {
+            path,
+            identity,
+            catalog_identity,
+        }
     }
 
     fn open(&self) -> winfsp::Result<File> {
         let identity = self.identity.map_err(FspError::WIN32)?;
         let file = File::open(&self.path).map_err(|error| FspError::WIN32(io_code(error)))?;
+        verify_identity(&file, self.catalog_identity.as_deref()).map_err(FspError::WIN32)?;
         if file_details(&file).map_err(FspError::WIN32)?.0 != identity {
             return Err(ERROR_FILE_NOT_FOUND.into());
         }
         Ok(file)
     }
+}
+
+fn verify_identity(file: &File, expected: Option<&[u8]>) -> Result<(), u32> {
+    if let Some(expected) = expected
+        && crate::catalog::identity::read_handle(file)
+            .map_err(io_code)?
+            .as_deref()
+            != Some(expected)
+    {
+        return Err(ERROR_FILE_NOT_FOUND.0);
+    }
+    Ok(())
 }
 
 struct Entry {
@@ -268,7 +289,9 @@ impl Snapshot {
                     index_number: (index + 1) as u64,
                     ..FileInfo::default()
                 };
-                let source = entry.source.map(|path| Source::capture(path, &mut info));
+                let source = entry
+                    .source
+                    .map(|path| Source::capture(path, entry.source_identity, &mut info));
                 Entry {
                     name: entry.name.encode_wide().collect(),
                     parent: entry.parent,
