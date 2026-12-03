@@ -13,6 +13,18 @@ Tag Drive is a working name for a personal archive organizer. Give existing file
 
 Build order — `tag-catalog` → `tag-search` → `mounted-drive` → `desktop-controls`.
 
+## Approved technology stack
+
+| Area | Choice | Responsibility |
+| --- | --- | --- |
+| Application core | Rust | Owns tag assignments, search history, query evaluation, mounted path layout, and drive lifecycle. |
+| Local catalog | SQLite via `rusqlite` | Stores source identities, tag assignments, and past queries in one local database. |
+| Windows mount | WinFsp via the Rust `winfsp` crate | Presents a read-only Windows drive. The Rust mount component lists virtual directories and reads file bytes from the originals. |
+| Desktop controls | Svelte + TypeScript inside Tauri 2 | Provides tag editing, search history, and mount controls. Uses native file and folder pickers through Tauri. |
+| Frontend API | Tauri commands | Calls Rust from the frontend for actions such as applying tags, running a search, mounting, and unmounting. |
+
+Windows File Explorer presents the mounted results. Keep WinFsp-specific code in the mount component so the catalog, query evaluation, and mounted path layout can be tested without mounting a Windows drive.
+
 ## Requirements across all modules
 
 - Windows is the first supported platform. File Explorer provides the browsing experience.
