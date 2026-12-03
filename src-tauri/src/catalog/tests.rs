@@ -3,6 +3,59 @@ use std::fs;
 use super::{Catalog, Scope};
 
 #[test]
+fn search_history_migrates_an_existing_catalog_and_records_successful_queries() {
+    use super::path_key;
+    use rusqlite::{Connection, params};
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    fs::create_dir(&root).unwrap();
+    let path = root.join("日本映画.mkv");
+    fs::write(&path, b"fixture").unwrap();
+    let database = fixture.path().join("catalog.sqlite3");
+    let scope = Scope::open(&root).unwrap();
+    let original = Connection::open(&database).unwrap();
+    original.execute_batch(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, path BLOB NOT NULL UNIQUE, is_folder INTEGER NOT NULL);
+         CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+         CREATE TABLE item_tags (item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                                 tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+                                 PRIMARY KEY (item_id, tag_id));
+         INSERT INTO tags VALUES (1, '珍藏');
+         PRAGMA user_version = 1;",
+    ).unwrap();
+    original
+        .execute(
+            "INSERT INTO items VALUES (1, ?1, 0)",
+            params![path_key(&path.canonicalize().unwrap())],
+        )
+        .unwrap();
+    original
+        .execute("INSERT INTO item_tags VALUES (1, 1)", [])
+        .unwrap();
+    drop(original);
+
+    let mut catalog = Catalog::open(&database).unwrap();
+    assert_eq!(catalog.run_search(&scope, "  +珍藏  ").unwrap(), 1);
+    assert_eq!(catalog.run_search(&scope, "|missing").unwrap(), 0);
+    assert!(catalog.run_search(&scope, "+").is_err());
+    assert_eq!(catalog.run_search(&scope, "+珍藏").unwrap(), 1);
+    drop(catalog);
+
+    let reopened = Catalog::open(&database).unwrap();
+    let mut statement = reopened
+        .0
+        .prepare("SELECT expression FROM search_history ORDER BY run_order DESC")
+        .unwrap();
+    let expressions = statement
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .unwrap();
+    assert_eq!(expressions, ["+珍藏", "|missing"]);
+}
+
+#[test]
 fn catalog_preserves_direct_tags_across_scopes_and_restarts() {
     let fixture = tempfile::tempdir().unwrap();
     let parent = fixture.path().join("archive");

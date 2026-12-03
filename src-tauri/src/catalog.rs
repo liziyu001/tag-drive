@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 
+use crate::tag_search::TagQuery;
+
 pub type Result<T> = std::result::Result<T, String>;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -113,19 +115,31 @@ impl Catalog {
         let version: i64 = transaction
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
-        match version {
-            0 => transaction.execute_batch(
+        if !(0..=2).contains(&version) {
+            return Err(format!("Unsupported catalog version {version}."));
+        }
+        if version == 0 {
+            transaction.execute_batch(
                 "CREATE TABLE items (id INTEGER PRIMARY KEY, path BLOB NOT NULL UNIQUE, is_folder INTEGER NOT NULL);
                  CREATE TABLE tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
                  CREATE TABLE item_tags (
                    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
                    tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
                    PRIMARY KEY (item_id, tag_id)
+                 );",
+            ).map_err(error)?;
+        }
+        if version < 2 {
+            transaction
+                .execute_batch(
+                    "CREATE TABLE search_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    expression TEXT NOT NULL UNIQUE,
+                    run_order INTEGER NOT NULL UNIQUE
                  );
-                 PRAGMA user_version = 1;",
-            ).map_err(error)?,
-            1 => (),
-            _ => return Err(format!("Unsupported catalog version {version}.")),
+                 PRAGMA user_version = 2;",
+                )
+                .map_err(error)?;
         }
         transaction.commit().map_err(error)?;
         Ok(Self(connection))
@@ -137,6 +151,84 @@ impl Catalog {
         let tags = tags_for(&tx, item_id)?;
         tx.commit().map_err(error)?;
         Ok(tags)
+    }
+
+    pub fn search(&self, scope: &Scope, query: &TagQuery) -> Result<Vec<(i64, Item)>> {
+        let root = path_key(scope.path());
+        let separator = path_key(Path::new(std::path::MAIN_SEPARATOR_STR));
+        let mut prefix = root.clone();
+        if !prefix.ends_with(&separator) {
+            prefix.extend(separator);
+        }
+        // BLOB comparisons are bytewise. Increasing the last byte of the encoded
+        // separator (ASCII on Unix, UTF-16LE on Windows) bounds the descendant range.
+        let mut limit = prefix.clone();
+        *limit
+            .last_mut()
+            .expect("a directory prefix includes a separator") += 1;
+
+        let mut statement = self
+            .0
+            .prepare(
+                "SELECT i.id, i.path, i.is_folder FROM items i
+             WHERE (i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
+               AND NOT EXISTS (
+                 SELECT 1 FROM json_each(?4) required
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
+                   WHERE a.item_id = i.id AND t.name = required.value
+                 )
+               )
+               AND (json_array_length(?5) = 0 OR EXISTS (
+                 SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
+                 JOIN json_each(?5) choice ON t.name = choice.value
+                 WHERE a.item_id = i.id
+               ))
+               AND NOT EXISTS (
+                 SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
+                 JOIN json_each(?6) excluded ON t.name = excluded.value
+                 WHERE a.item_id = i.id
+               )
+             ORDER BY i.path",
+            )
+            .map_err(error)?;
+
+        let parameters = params![
+            root,
+            prefix,
+            limit,
+            serde_json::to_string(&query.all).map_err(error)?,
+            serde_json::to_string(&query.any).map_err(error)?,
+            serde_json::to_string(&query.none).map_err(error)?
+        ];
+        let mut rows = statement.query(parameters).map_err(error)?;
+        let mut matches = Vec::new();
+        while let Some(row) = rows.next().map_err(error)? {
+            let key: Vec<u8> = row.get(1).map_err(error)?;
+            matches.push((
+                row.get(0).map_err(error)?,
+                Item {
+                    path: path_from_key(key)?,
+                    folder: row.get(2).map_err(error)?,
+                },
+            ));
+        }
+        Ok(matches)
+    }
+
+    pub fn run_search(&mut self, scope: &Scope, expression: &str) -> Result<usize> {
+        let expression = expression.trim();
+        let query = TagQuery::parse(expression)?;
+        let count = self.search(scope, &query)?.len();
+        self.0
+            .execute(
+                "INSERT INTO search_history (expression, run_order)
+             VALUES (?1, (SELECT COALESCE(MAX(run_order), 0) + 1 FROM search_history))
+             ON CONFLICT(expression) DO UPDATE SET run_order = excluded.run_order",
+                [expression],
+            )
+            .map_err(error)?;
+        Ok(count)
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
@@ -198,18 +290,39 @@ fn assign(tx: &Transaction<'_>, item: i64, tag: i64) -> Result<()> {
     Ok(())
 }
 
-fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
+fn path_key(path: &Path) -> Vec<u8> {
     #[cfg(windows)]
-    let key: Vec<u8> = {
+    {
         use std::os::windows::ffi::OsStrExt;
         path.as_os_str()
             .encode_wide()
             .flat_map(u16::to_le_bytes)
             .collect()
-    };
+    }
     #[cfg(not(windows))]
-    let key = path.as_os_str().as_encoded_bytes().to_vec();
+    path.as_os_str().as_encoded_bytes().to_vec()
+}
 
+fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        let (units, remainder) = key.as_chunks::<2>();
+        if !remainder.is_empty() {
+            return Err("Invalid Windows path in the catalog.".into());
+        }
+        let wide: Vec<u16> = units.iter().map(|unit| u16::from_le_bytes(*unit)).collect();
+        Ok(OsString::from_wide(&wide).into())
+    }
+    #[cfg(unix)]
+    {
+        use std::{ffi::OsString, os::unix::ffi::OsStringExt};
+        Ok(OsString::from_vec(key).into())
+    }
+}
+
+fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
+    let key = path_key(path);
     tx.execute(
         "INSERT OR IGNORE INTO items (path, is_folder) VALUES (?1, ?2)",
         params![&key, folder],

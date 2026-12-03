@@ -42,6 +42,20 @@ Choose **Open directory**, then select a file or folder inside it. **Add tag** a
 
 `npm ci` also activates the Husky `commit-msg` hook. Commitlint checks Conventional Commits, such as `docs: explain the mount layout`.
 
+## Search tags
+
+Open an archive directory and enter a query under **Search tags**. Search includes tracked files and folders in that directory and its descendants. A blank query finds every tracked item in scope, including items with zero tags. Names match tags exactly, including letter case.
+
+| Query                        | Matching items                                            |
+| ---------------------------- | --------------------------------------------------------- |
+| `film` or `+film`            | Have the `film` tag.                                      |
+| `+film,+rare,-duplicate`     | Have both `film` and `rare`, and lack `duplicate`.        |
+| `+film \|rare \|remastered`  | Have `film` plus at least one of `rare` and `remastered`. |
+| `+"修復版, 珍藏" -duplicate` | Have the single tag `修復版, 珍藏` and lack `duplicate`.  |
+| `-duplicate`                 | Lack `duplicate`, including tracked items with no tags.   |
+
+Use spaces or commas between terms. Quote names containing spaces, commas, or query symbols at the start. Inside double quotes, use `\"` for a literal quote and `\\` for a literal backslash. All `|` terms share one any-of group.
+
 ## WinFsp development smoke test
 
 Use disposable files with distinct names. The example mounts a fixed tree on a free drive letter. Press Enter to unmount it. Add `--check` after the Cargo argument separator to compare source and mounted bytes, test offset reads and rejected writes, and unmount automatically.

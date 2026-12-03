@@ -32,17 +32,17 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 4. Evaluate Boolean tag queries
 
-- [ ] **Deliverable** — Add a Rust query parser and evaluator for tracked files and folders.
-- [ ] **Acceptance** — Support all-of, any-of, and exclusion tests against direct tags in the open directory, using the chosen text syntax. Quoted Unicode names round-trip. Invalid input reports an error, and query metacharacters never change the meaning of a tag passed to SQLite.
-- [ ] **Verify** — Run `tag_search` tests with matching files, empty matching folders, tracked untagged items, quoted tags, and invalid queries.
+- [x] **Deliverable** — Add a Rust query parser and evaluator for tracked files and folders.
+- [x] **Acceptance** — Support all-of, any-of, and exclusion tests against direct tags in the open directory, using the chosen text syntax. Quoted Unicode names round-trip. Invalid input reports an error, and query metacharacters never change the meaning of a tag passed to SQLite.
+- [x] **Verify** — Run `tag_search` tests with matching files, empty matching folders, tracked untagged items, quoted tags, and invalid queries.
 
 **Depends on** Task 2. **Small** — `src-tauri/src/tag_search.rs`, `src-tauri/src/lib.rs`.
 
 ## 5. Run a query from the desktop
 
-- [ ] **Deliverable** — Connect the query field to the Rust evaluator and show the outcome with a match count.
-- [ ] **Acceptance** — Users can run queries, identify an empty result, and correct invalid input in place. A valid expression is persisted to history after it runs successfully.
-- [ ] **Verify** — Run the `tag_search` and `search_history` tests, then run matching, empty, and invalid mixed-language searches from Tauri.
+- [x] **Deliverable** — Connect the query field to the Rust evaluator and show the outcome with a match count.
+- [x] **Acceptance** — Users can run queries, identify an empty result, and correct invalid input in place. A valid expression is persisted to history after it runs successfully.
+- [x] **Verify** — Run the `tag_search` and `search_history` tests, then run matching, empty, and invalid mixed-language searches from Tauri.
 
 **Depends on** Task 4. **Medium** — `src-tauri/src/tag_search.rs`, `src-tauri/src/catalog.rs`, `src-tauri/src/lib.rs`, `src/SearchPanel.svelte`, `src/App.svelte`.
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
+  import SearchPanel from './SearchPanel.svelte';
 
   type OpenDirectory = {
     path: string;
@@ -160,6 +161,11 @@
 
   <p role="status">{busy ? 'Working…' : message}</p>
   {#if issue}<p role="alert">{issue}</p>{/if}
+  {#if directory}
+    {#key directory}
+      <SearchPanel disabled={busy} />
+    {/key}
+  {/if}
 </main>
 
 <style>

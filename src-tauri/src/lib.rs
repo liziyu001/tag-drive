@@ -1,4 +1,5 @@
 mod catalog;
+mod tag_search;
 
 use std::{
     fs,
@@ -179,6 +180,20 @@ async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult
     .await
 }
 
+#[tauri::command]
+async fn run_search(app: AppHandle, expression: String) -> Result<usize> {
+    background(move || {
+        let state = app.state::<Mutex<Session>>();
+        let session = state.lock().map_err(error)?;
+        let scope = session
+            .scope
+            .as_ref()
+            .ok_or("Open an archive directory first.")?;
+        catalog(&app)?.run_search(scope, &expression)
+    })
+    .await
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -187,7 +202,8 @@ pub fn run() {
             open_directory,
             pick_item,
             edit_tag,
-            recursive_apply
+            recursive_apply,
+            run_search
         ])
         .run(tauri::generate_context!())
         .expect("could not start Tag Drive");
