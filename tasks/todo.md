@@ -12,9 +12,9 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 2. Tag and untag a picked item
 
-- [ ] **Deliverable** — Open on a directory, analyze its subtree as the active scope, and provide direct tag controls backed by the local catalog.
-- [ ] **Acceptance** — Pick or pass an opening directory. Track an in-scope file or folder with zero or more tags, preserving assignments when opening a narrower scope or restarting. Reject an out-of-scope or missing selection. The opened directory and its descendants are the only items affected by the session.
-- [ ] **Verify** — Run the Rust `catalog` tests against temporary SQLite databases. Open a parent and then a child, verify persistence on the same item, and attempt to tag a sibling from the child scope.
+- [x] **Deliverable** — Open on a directory, analyze its subtree as the active scope, and provide direct tag controls backed by the local catalog.
+- [x] **Acceptance** — Pick or pass an opening directory. Track an in-scope file or folder with zero or more tags, preserving assignments when opening a narrower scope or restarting. Reject an out-of-scope or missing selection. The opened directory and its descendants are the only items affected by the session.
+- [x] **Verify** — Run the Rust `catalog` tests against temporary SQLite databases. Open a parent and then a child, verify persistence on the same item, and attempt to tag a sibling from the child scope.
 
 **Depends on** the existing scaffold. **Medium** — `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/catalog.rs`, `src-tauri/src/lib.rs`, `src/App.svelte`. Invoke the native picker from Rust to keep the command near the catalog boundary.
 

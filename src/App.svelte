@@ -2,26 +2,139 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
 
-  let status = $state('Checking the desktop connection…');
+  type OpenDirectory = {
+    path: string;
+    scan: { folders: number; files: number; unreadable: number };
+  };
+  type SelectedItem = { path: string; folder: boolean; tags: string[] };
+  type Selection = 'file' | 'folder' | 'openedDirectory';
 
-  onMount(async () => {
-    if (!isTauri()) {
-      status =
-        'Browser preview. Run npm run tauri dev to connect to Rust and SQLite.';
-      return;
-    }
+  const desktop = isTauri();
+  let directory = $state<OpenDirectory | null>(null);
+  let selected = $state<SelectedItem | null>(null);
+  let name = $state('');
+  let busy = $state(false);
+  let message = $state('');
+  let issue = $state('');
 
+  async function act(operation: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    message = '';
+    issue = '';
     try {
-      status = await invoke<string>('hello');
+      await operation();
     } catch (error) {
-      status = `Desktop check failed: ${String(error)}`;
+      issue = String(error);
+    } finally {
+      busy = false;
     }
+  }
+
+  function openDirectory(startup = false) {
+    return act(async () => {
+      const opened = await invoke<OpenDirectory | null>('open_directory', {
+        startup,
+      });
+      if (!opened) return;
+      directory = opened;
+      selected = null;
+      name = '';
+    });
+  }
+
+  function pick(selection: Selection) {
+    return act(async () => {
+      const item = await invoke<SelectedItem | null>('pick_item', {
+        selection,
+      });
+      if (!item) return;
+      selected = item;
+      name = '';
+    });
+  }
+
+  function editTag(tag: string, add: boolean) {
+    return act(async () => {
+      selected = await invoke<SelectedItem>('edit_tag', { name: tag, add });
+      if (add) name = '';
+      message = add ? 'Tag added.' : 'Tag removed.';
+    });
+  }
+
+  onMount(() => {
+    if (desktop) void openDirectory(true);
   });
 </script>
 
 <main>
   <h1>Tag Drive</h1>
-  <p role="status">{status}</p>
+  <button disabled={!desktop || busy} onclick={() => openDirectory()}>
+    Open directory
+  </button>
+
+  {#if !desktop}
+    <p>Browser preview. Open Tag Drive with <code>npm run tauri dev</code>.</p>
+  {:else if directory}
+    <section aria-labelledby="directory-heading">
+      <h2 id="directory-heading">Opened directory</h2>
+      <p class="path">{directory.path}</p>
+      <p>
+        {directory.scan.files.toLocaleString()} files,
+        {directory.scan.folders.toLocaleString()} folders
+        {#if directory.scan.unreadable}
+          · {directory.scan.unreadable.toLocaleString()} unreadable paths
+        {/if}
+      </p>
+      <div class="actions">
+        <button disabled={busy} onclick={() => pick('file')}>
+          Select file
+        </button>
+        <button disabled={busy} onclick={() => pick('folder')}>
+          Select folder
+        </button>
+        <button disabled={busy} onclick={() => pick('openedDirectory')}>
+          Select opened folder
+        </button>
+      </div>
+    </section>
+  {/if}
+
+  {#if selected}
+    <section aria-labelledby="tags-heading">
+      <h2 id="tags-heading">Tags</h2>
+      <p class="path">{selected.path}</p>
+      {#if selected.tags.length}
+        <ul aria-label="Assigned tags">
+          {#each selected.tags as tag (tag)}
+            <li>
+              {tag}
+              <button
+                disabled={busy}
+                aria-label={`Remove ${tag}`}
+                onclick={() => editTag(tag, false)}
+              >
+                Remove
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <form
+        onsubmit={(event) => {
+          event.preventDefault();
+          if (name.trim()) void editTag(name, true);
+        }}
+      >
+        <label for="tag-name">Tag name</label>
+        <input id="tag-name" bind:value={name} disabled={busy} />
+        <button type="submit" disabled={busy || !name.trim()}>Add tag</button>
+      </form>
+    </section>
+  {/if}
+
+  <p role="status">{busy ? 'Working…' : message}</p>
+  {#if issue}<p role="alert">{issue}</p>{/if}
 </main>
 
 <style>
@@ -31,8 +144,34 @@
   }
 
   main {
-    max-width: 40rem;
+    max-width: 48rem;
     margin: 3rem auto;
     padding: 0 1.5rem;
+  }
+
+  section {
+    margin-block: 1.75rem;
+  }
+
+  .path {
+    overflow-wrap: anywhere;
+  }
+
+  .actions,
+  form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  input,
+  button {
+    font: inherit;
+    padding: 0.25rem 0.5rem;
+  }
+
+  li {
+    margin-block: 0.35rem;
   }
 </style>

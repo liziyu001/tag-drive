@@ -1,16 +1,165 @@
-#[tauri::command]
-fn hello() -> Result<String, String> {
-    let database = rusqlite::Connection::open_in_memory().map_err(|error| error.to_string())?;
-    let version: String = database
-        .query_row("SELECT sqlite_version()", [], |row| row.get(0))
-        .map_err(|error| error.to_string())?;
+mod catalog;
 
-    Ok(format!("Hello from Rust and SQLite {version}."))
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+
+use catalog::{Catalog, Item, Result, Scan, Scope, error};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+
+#[derive(Default)]
+struct Session {
+    scope: Option<Scope>,
+    selected: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+struct OpenDirectory {
+    path: String,
+    scan: Scan,
+}
+
+#[derive(Serialize)]
+struct SelectedItem {
+    path: String,
+    folder: bool,
+    tags: Vec<String>,
+}
+
+impl SelectedItem {
+    fn new(item: Item, tags: Vec<String>) -> Self {
+        Self {
+            path: display_path(&item.path),
+            folder: item.folder,
+            tags,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Selection {
+    File,
+    Folder,
+    OpenedDirectory,
+}
+
+fn display_path(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
+}
+
+fn catalog(app: &AppHandle) -> Result<Catalog> {
+    let directory = app.path().app_local_data_dir().map_err(error)?;
+    fs::create_dir_all(&directory).map_err(error)?;
+    Catalog::open(&directory.join("catalog.sqlite3"))
+}
+
+async fn background<T: Send + 'static>(
+    operation: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    tauri::async_runtime::spawn_blocking(operation)
+        .await
+        .map_err(error)?
+}
+
+#[tauri::command]
+async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDirectory>> {
+    background(move || {
+        let path = if startup {
+            std::env::args_os().nth(1).map(PathBuf::from)
+        } else {
+            app.dialog()
+                .file()
+                .set_title("Open archive directory")
+                .blocking_pick_folder()
+                .map(|path| path.into_path().map_err(error))
+                .transpose()?
+        };
+        let Some(path) = path else { return Ok(None) };
+        let scope = Scope::open(&path)?;
+        let result = OpenDirectory {
+            path: display_path(scope.path()),
+            scan: scope.scan(),
+        };
+        let state = app.state::<Mutex<Session>>();
+        *state.lock().map_err(error)? = Session {
+            scope: Some(scope),
+            selected: None,
+        };
+        Ok(Some(result))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<SelectedItem>> {
+    background(move || {
+        let state = app.state::<Mutex<Session>>();
+        let scope = state
+            .lock()
+            .map_err(error)?
+            .scope
+            .clone()
+            .ok_or("Open an archive directory first.")?;
+        let picker = app.dialog().file().set_directory(scope.path());
+        let path = match selection {
+            Selection::OpenedDirectory => Some(scope.path().to_owned()),
+            Selection::Folder => picker
+                .blocking_pick_folder()
+                .map(|path| path.into_path().map_err(error))
+                .transpose()?,
+            Selection::File => picker
+                .blocking_pick_file()
+                .map(|path| path.into_path().map_err(error))
+                .transpose()?,
+        };
+        let Some(path) = path else { return Ok(None) };
+        let mut session = state.lock().map_err(error)?;
+        if session.scope.as_ref() != Some(&scope) {
+            return Err("The opened directory changed. Select the item again.".into());
+        }
+        let item = scope.item(&path)?;
+        let tags = catalog(&app)?.track(&item)?;
+        session.selected = Some(item.path.clone());
+        Ok(Some(SelectedItem::new(item, tags)))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedItem> {
+    background(move || {
+        let state = app.state::<Mutex<Session>>();
+        let session = state.lock().map_err(error)?;
+        let scope = session
+            .scope
+            .as_ref()
+            .ok_or("Open an archive directory first.")?;
+        let path = session.selected.as_ref().ok_or("Select an item first.")?;
+        let item = scope.item(path)?;
+        let tags = catalog(&app)?.edit_tag(&item, &name, add)?;
+        Ok(SelectedItem::new(item, tags))
+    })
+    .await
 }
 
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![hello])
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Mutex::new(Session::default()))
+        .invoke_handler(tauri::generate_handler![
+            open_directory,
+            pick_item,
+            edit_tag
+        ])
         .run(tauri::generate_context!())
         .expect("could not start Tag Drive");
 }
