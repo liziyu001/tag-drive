@@ -4,9 +4,9 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 1. Prove the WinFsp mount on Windows
 
-- [ ] **Deliverable** — A development entry point mounts a fixed tree without requiring the catalog or search UI.
-- [ ] **Acceptance** — Explorer lists mixed English, Japanese, and Chinese names. Opening a file or reading it from a nonzero offset returns source bytes. Writes, renames, and deletes through the drive fail, and unmount releases the letter.
-- [ ] **Verify** — Build on Windows and run the mount against a disposable fixture. Open an image, seek in a video, attempt write operations, and compare source bytes and paths afterward.
+- [x] **Deliverable** — A development entry point mounts a fixed tree without requiring the catalog or search UI.
+- [x] **Acceptance** — Explorer lists mixed English, Japanese, and Chinese names. Opening a file or reading it from a nonzero offset returns source bytes. Writes, renames, and deletes through the drive fail, and unmount releases the letter.
+- [x] **Verify** — Build on Windows and run the mount against a disposable fixture. Open an image, seek in a video, attempt write operations, and compare source bytes and paths afterward.
 
 **Depends on** the existing scaffold. **Medium** — `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/lib.rs`, `src-tauri/src/mount/windows.rs`, `src-tauri/examples/mount_smoke.rs`.
 

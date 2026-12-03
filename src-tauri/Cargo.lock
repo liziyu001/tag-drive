@@ -3145,6 +3145,7 @@ dependencies = [
  "rusqlite",
  "tauri",
  "tauri-build",
+ "windows 0.61.3",
  "winfsp",
 ]
 
