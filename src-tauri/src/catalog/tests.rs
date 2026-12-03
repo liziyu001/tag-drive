@@ -36,10 +36,10 @@ fn search_history_migrates_an_existing_catalog_and_records_successful_queries() 
     drop(original);
 
     let mut catalog = Catalog::open(&database).unwrap();
-    assert_eq!(catalog.run_search(&scope, "  +珍藏  ").unwrap(), 1);
-    assert_eq!(catalog.run_search(&scope, "|missing").unwrap(), 0);
-    assert!(catalog.run_search(&scope, "+").is_err());
-    assert_eq!(catalog.run_search(&scope, "+珍藏").unwrap(), 1);
+    assert_eq!(catalog.run_search(&scope, "  +珍藏  ", None).unwrap(), 1);
+    assert_eq!(catalog.run_search(&scope, "|missing", None).unwrap(), 0);
+    assert!(catalog.run_search(&scope, "+", None).is_err());
+    assert_eq!(catalog.run_search(&scope, "+珍藏", None).unwrap(), 1);
     drop(catalog);
 
     let reopened = Catalog::open(&database).unwrap();
@@ -53,6 +53,58 @@ fn search_history_migrates_an_existing_catalog_and_records_successful_queries() 
         .collect::<rusqlite::Result<Vec<_>>>()
         .unwrap();
     assert_eq!(expressions, ["+珍藏", "|missing"]);
+}
+
+#[test]
+fn search_history_reruns_in_scope_edits_safely_and_removes_only_history() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    let child = root.join("日本");
+    let sibling = root.join("照片");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir(&sibling).unwrap();
+    let outer = Scope::open(&root).unwrap();
+    let inner = Scope::open(&child).unwrap();
+    let database = fixture.path().join("catalog.sqlite3");
+    let mut catalog = Catalog::open(&database).unwrap();
+    let child_item = outer.item(&child).unwrap();
+    let sibling_item = outer.item(&sibling).unwrap();
+    catalog.edit_tag(&child_item, "珍藏", true).unwrap();
+    catalog.edit_tag(&sibling_item, "珍藏", true).unwrap();
+
+    assert_eq!(catalog.run_search(&outer, "+珍藏", None).unwrap(), 2);
+    let saved = catalog.search_history().unwrap()[0].id;
+    assert_eq!(catalog.run_search(&inner, "-duplicate", None).unwrap(), 1);
+    assert_eq!(catalog.run_search(&inner, "+珍藏", None).unwrap(), 1);
+    assert_eq!(catalog.search_history().unwrap()[0].id, saved);
+    catalog.edit_tag(&child_item, "珍藏", false).unwrap();
+    assert_eq!(catalog.run_search(&inner, "+珍藏", None).unwrap(), 0);
+
+    assert!(catalog.run_search(&inner, "+", Some(saved)).is_err());
+    assert_eq!(catalog.search_history().unwrap()[0].expression, "+珍藏");
+    assert!(
+        catalog
+            .run_search(&inner, "-duplicate", Some(saved + 100))
+            .is_err()
+    );
+    assert_eq!(catalog.search_history().unwrap().len(), 2);
+    assert_eq!(
+        catalog
+            .run_search(&inner, "-duplicate", Some(saved))
+            .unwrap(),
+        1
+    );
+    let merged = catalog.search_history().unwrap();
+    assert_eq!(merged.len(), 1);
+    assert_eq!(merged[0].id, saved);
+    assert_eq!(merged[0].expression, "-duplicate");
+
+    catalog.remove_search(saved).unwrap();
+    drop(catalog);
+    let mut reopened = Catalog::open(&database).unwrap();
+    assert!(reopened.search_history().unwrap().is_empty());
+    assert_eq!(reopened.track(&sibling_item).unwrap(), ["珍藏"]);
+    assert!(reopened.track(&child_item).unwrap().is_empty());
 }
 
 #[test]

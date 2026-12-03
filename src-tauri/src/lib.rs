@@ -7,7 +7,7 @@ use std::{
     sync::Mutex,
 };
 
-use catalog::{Catalog, Item, Result, Scan, Scope, error};
+use catalog::{Catalog, HistoryEntry, Item, Result, Scan, Scope, error};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -181,7 +181,7 @@ async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult
 }
 
 #[tauri::command]
-async fn run_search(app: AppHandle, expression: String) -> Result<usize> {
+async fn run_search(app: AppHandle, expression: String, edit_id: Option<i64>) -> Result<usize> {
     background(move || {
         let state = app.state::<Mutex<Session>>();
         let session = state.lock().map_err(error)?;
@@ -189,9 +189,19 @@ async fn run_search(app: AppHandle, expression: String) -> Result<usize> {
             .scope
             .as_ref()
             .ok_or("Open an archive directory first.")?;
-        catalog(&app)?.run_search(scope, &expression)
+        catalog(&app)?.run_search(scope, &expression, edit_id)
     })
     .await
+}
+
+#[tauri::command]
+async fn get_search_history(app: AppHandle) -> Result<Vec<HistoryEntry>> {
+    background(move || catalog(&app)?.search_history()).await
+}
+
+#[tauri::command]
+async fn remove_search(app: AppHandle, id: i64) -> Result<()> {
+    background(move || catalog(&app)?.remove_search(id)).await
 }
 
 pub fn run() {
@@ -203,7 +213,9 @@ pub fn run() {
             pick_item,
             edit_tag,
             recursive_apply,
-            run_search
+            run_search,
+            get_search_history,
+            remove_search
         ])
         .run(tauri::generate_context!())
         .expect("could not start Tag Drive");

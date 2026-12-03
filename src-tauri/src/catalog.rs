@@ -103,6 +103,12 @@ fn is_link(metadata: &Metadata) -> bool {
 
 pub struct Catalog(Connection);
 
+#[derive(Serialize)]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub expression: String,
+}
+
 impl Catalog {
     pub fn open(path: &Path) -> Result<Self> {
         let mut connection = Connection::open(path).map_err(error)?;
@@ -216,19 +222,71 @@ impl Catalog {
         Ok(matches)
     }
 
-    pub fn run_search(&mut self, scope: &Scope, expression: &str) -> Result<usize> {
+    pub fn run_search(
+        &mut self,
+        scope: &Scope,
+        expression: &str,
+        edit_id: Option<i64>,
+    ) -> Result<usize> {
         let expression = expression.trim();
         let query = TagQuery::parse(expression)?;
         let count = self.search(scope, &query)?.len();
-        self.0
-            .execute(
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(error)?;
+        if let Some(id) = edit_id {
+            tx.execute(
+                "DELETE FROM search_history WHERE expression = ?1 AND id <> ?2",
+                params![expression, id],
+            )
+            .map_err(error)?;
+            let updated = tx
+                .execute(
+                    "UPDATE search_history SET expression = ?1,
+                    run_order = (SELECT COALESCE(MAX(run_order), 0) + 1 FROM search_history)
+                 WHERE id = ?2",
+                    params![expression, id],
+                )
+                .map_err(error)?;
+            if updated == 0 {
+                return Err("This past search has already been removed.".into());
+            }
+        } else {
+            tx.execute(
                 "INSERT INTO search_history (expression, run_order)
-             VALUES (?1, (SELECT COALESCE(MAX(run_order), 0) + 1 FROM search_history))
-             ON CONFLICT(expression) DO UPDATE SET run_order = excluded.run_order",
+                 VALUES (?1, (SELECT COALESCE(MAX(run_order), 0) + 1 FROM search_history))
+                 ON CONFLICT(expression) DO UPDATE SET run_order = excluded.run_order",
                 [expression],
             )
             .map_err(error)?;
+        }
+        tx.commit().map_err(error)?;
         Ok(count)
+    }
+
+    pub fn search_history(&self) -> Result<Vec<HistoryEntry>> {
+        let mut statement = self
+            .0
+            .prepare("SELECT id, expression FROM search_history ORDER BY run_order DESC")
+            .map_err(error)?;
+        statement
+            .query_map([], |row| {
+                Ok(HistoryEntry {
+                    id: row.get(0)?,
+                    expression: row.get(1)?,
+                })
+            })
+            .map_err(error)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(error)
+    }
+
+    pub fn remove_search(&mut self, id: i64) -> Result<()> {
+        self.0
+            .execute("DELETE FROM search_history WHERE id = ?1", [id])
+            .map_err(error)?;
+        Ok(())
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {

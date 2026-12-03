@@ -56,6 +56,8 @@ Open an archive directory and enter a query under **Search tags**. Search includ
 
 Use spaces or commas between terms. Quote names containing spaces, commas, or query symbols at the start. Inside double quotes, use `\"` for a literal quote and `\\` for a literal backslash. All `|` terms share one any-of group.
 
+**Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Choose **Edit**, change the expression, and press **Search** to save it. **Delete** removes only the history entry.
+
 ## WinFsp development smoke test
 
 Use disposable files with distinct names. The example mounts a fixed tree on a free drive letter. Press Enter to unmount it. Add `--check` after the Cargo argument separator to compare source and mounted bytes, test offset reads and rejected writes, and unmount automatically.

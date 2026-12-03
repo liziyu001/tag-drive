@@ -48,15 +48,15 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 6. Revisit queries from history
 
-- [ ] **Deliverable** — Add a history list with rerun, edit, and remove actions.
-- [ ] **Acceptance** — Reopening an entry evaluates its expression against current tags in the opened directory. Editing a query preserves a usable history entry. Removing history leaves source items and assignments intact, and history survives restarting.
-- [ ] **Verify** — Run `search_history` tests. Rerun a past query after changing a tag, edit its expression, then remove it and restart.
+- [x] **Deliverable** — Add a history list with rerun, edit, and remove actions.
+- [x] **Acceptance** — Reopening an entry evaluates its expression against current tags in the opened directory. Editing a query preserves a usable history entry. Removing history leaves source items and assignments intact, and history survives restarting.
+- [x] **Verify** — Run `search_history` tests. Rerun a past query after changing a tag, edit its expression, then remove it and restart.
 
 **Depends on** Task 5. **Medium** — `src-tauri/src/tag_search.rs`, `src-tauri/src/lib.rs`, `src/SearchPanel.svelte`, `src/SearchHistory.svelte`.
 
 ## Checkpoint after Tasks 4 to 6
 
-- [ ] A tag edit changes the next execution of a remembered query. UTF-8 tags round-trip through the desktop, Rust, and the database. Run the checkpoint commands.
+- [x] A tag edit changes the next execution of a remembered query. UTF-8 tags round-trip through the desktop, Rust, and the database. Run the checkpoint commands.
 
 ## 7. Project the matching hierarchy
 
