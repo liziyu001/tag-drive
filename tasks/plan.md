@@ -1,0 +1,48 @@
+# Tag Drive implementation plan
+
+Source specification [agreed capability map](../spec/capability-map.md). The [task checklist](todo.md) tracks implementation.
+
+## First usable version
+
+Open Tag Drive on an archive directory, analyze its subtree, and use that directory as the scope for tagging and search. Assign or remove tags on individual items or use one-time recursive apply on a folder. Run a Boolean query and mount its matches as a read-only drive. Search history remembers queries, and remounting evaluates them again in the active scope. Explorer browses the mounted snapshot while Tag Drive keeps the archive and its database separate.
+
+## Architecture
+
+| Capability | Implementation boundary |
+| --- | --- |
+| `tag-catalog` | One versioned SQLite database holds tracked items, their last known paths and available filesystem identities, tags, and assignments. Rust validates paths and applies assignment changes transactionally. |
+| `tag-search` | Rust validates queries and matches direct assignments. History stores expressions. Search results carry item identity, path, and kind for both the desktop and mounting. |
+| `mounted-drive` | A pure Rust projection builds a snapshot of virtual entries. WinFsp serves that snapshot. Its file callbacks open originals read-only and read by offset. Where possible, verify recorded identity before opening a source. |
+| `desktop-controls` | Svelte and TypeScript call Tauri commands for tagging, searches, and mounting. The app provides native pickers, history, status, and errors. Explorer handles media browsing. |
+
+Use native Rust path types through filesystem operations. Preserve spelling through storage and display. Use Windows name comparison for mounted collisions and define tag comparison independently. Run filesystem work off the UI thread. Keep the projected tree independent of WinFsp and Tauri so its rules can be tested without a drive. Freeze the mount's entries, names, and source mapping. File bytes are read on demand, so a source changed or removed externally can affect readability before remount.
+
+## Delivery order
+
+1. [Prove mounting, then establish tagging](todo.md#checkpoint-after-tasks-1-to-3). Mount fixed fixtures first to verify the Windows integration. Follow with direct and recursive tagging through the desktop app.
+2. [Complete search and history](todo.md#checkpoint-after-tasks-4-to-6). Evaluate queries against stored assignments and make them repeatable in the app.
+3. [Project results into a drive](todo.md#checkpoint-after-tasks-7-to-9). Preserve matching ancestors, resolve collisions in the projected tree, and serve it as a read-only snapshot.
+4. [Complete the mount workflow and recovery](todo.md#checkpoint-after-tasks-10-to-12). Mount from the desktop, reconnect moved items, and handle stale records safely.
+5. [Verify the archive workflow](todo.md#checkpoint-after-task-13) using mixed-language paths, duplicate media, and an archive being reorganized.
+
+## Decisions by checkpoint
+
+- **Checkpoint 1.** Open by native folder picker or launch path. The directory analysis covers the selected subtree, and previously tracked items retain their assignments if the same subtree is opened through a parent or directly. Validate the scope in Rust using path components. Skip directory links and junctions during analysis and recursive apply so operations stay inside the scope. Report inaccessible branches and preserve their records. The fixed WinFsp fixture can prove mounting independently of catalog scope.
+- **Search.** Choose and document text syntax during Task 4, including OR notation, case comparison, quoting, and empty queries. Scope each query to tracked items in the open directory, including records with zero tags. Defer the graphical query picker.
+- **Mount.** Choose a free drive letter and permit one active mounted search result. Use a repeatable collision suffix before a file extension. The capability map proposes a shared suffix for a movie and its external subtitles when both match. Decide the pairing rule in Task 8.
+
+## Risks and mitigations
+
+| Risk | Verification or mitigation |
+| --- | --- |
+| WinFsp compiles but fails at runtime | Mount a fixed mixed-language tree first. Verify runtime discovery, Explorer enumeration, offset reads, and clean unmount on Windows. |
+| Paths collide after skipping unmatched ancestors | Test same-name, case-only, file-versus-folder, and pre-suffixed collisions within each mounted directory. |
+| Unplugging an archive looks like deleting its files | Reconcile only reachable roots. Preserve records when I/O, permissions, or an incomplete scan prevent confirmation. |
+| A duplicate or replacement receives another file's tags | Prefer known filesystem identity to a same-path replacement. Require corroborating evidence before relinking a hash match. Test identical bytes at distinct paths. |
+| A player reads while the catalog changes or a source vanishes | Share an immutable mount snapshot with callbacks. Open originals read-only and return filesystem errors for unavailable sources. Validate through an independent player. |
+
+## Verification commands
+
+From the repository root on Windows, run `cargo test --manifest-path src-tauri/Cargo.toml --locked` for Rust changes, with a test-name filter where useful. Start interactive checks with `npm.cmd run tauri dev`. At checkpoints, run the full Rust tests, `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings`, `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd run format:check`, and `npm.cmd run tauri build -- --debug --no-bundle`.
+
+An increment is done when its acceptance checks pass through its normal entry point and its relevant failure cases are exercised. Use disposable archives for mount tests and compare source contents and names before and after the workflow.

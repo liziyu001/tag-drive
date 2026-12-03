@@ -37,10 +37,13 @@ Windows File Explorer presents the mounted results. Keep WinFsp-specific code in
 
 ## Confirmed behavior
 
+- Open Tag Drive on a directory by selecting or passing its path. Analyze that directory and its descendants as the active scope. Tagging, search, recursive apply, and reconciliation are scoped to that tree. Opening a previously scanned subdirectory reuses the same catalog records and leaves its parent and siblings outside the operation's scope.
+- Searches match tracked items within the active scope, including tracked items with zero tags. Directory analysis discovers the paths available for work. An item joins the searchable catalog when the user adds or tags it, including through recursive apply.
 - Files and folders can each have zero or more directly assigned tags. The standard tag and untag actions apply to the selected item. New items receive tags when a user tags them directly or includes them in a recursive apply action.
 - A folder's **Recursive apply** action assigns the selected tags to that folder and all files and subfolders present beneath it when the action runs. Each resulting assignment can be removed from its item independently. Searches match the tags assigned to each item.
-- Search history remembers expressions such as `+aaa,-bbb,+eee` so users can revisit them without typing them again. Opening a history entry reruns the query against the current catalog.
+- Search history remembers expressions so users can revisit them without typing them again. Opening a history entry reruns the query within the currently open directory. A text query is sufficient for the first version. A graphical query picker is deferred.
 - Mounting a search takes a snapshot of its matching entries. Changes to tags, folder contents, or the query affect the mounted results on the next mount.
+- Choose an available drive letter and allow only one mounted search result at a time. Unmount the current result before mounting another search.
 - When files would share a name in the same mounted directory, give the conflicting entries distinct suffixes in the mounted view. Keep the original filenames on disk.
 - If a source item disappears after a change outside the app, clear its dangling record when discovered if the app cannot identify the item at its new location.
 - One local app database stores tags, source records, and search history. Portable catalog export and import are outside the first version.
