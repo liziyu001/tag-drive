@@ -1,7 +1,10 @@
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, Transaction, params};
+mod identity;
+mod reconcile;
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
 use crate::tag_search::TagQuery;
@@ -21,6 +24,12 @@ pub struct Scan {
 pub struct Item {
     pub path: PathBuf,
     pub folder: bool,
+}
+
+impl Item {
+    pub fn filesystem_identity(&self) -> Result<Option<Vec<u8>>> {
+        identity::read(&self.path).map_err(error)
+    }
 }
 
 impl Scope {
@@ -53,6 +62,19 @@ impl Scope {
 
     pub fn scan(&self) -> Result<Scan> {
         walk(&self.0, |_, _| Ok(()))
+    }
+
+    fn bounds(&self) -> [Vec<u8>; 3] {
+        let root = path_key(self.path());
+        let separator = path_key(Path::new(std::path::MAIN_SEPARATOR_STR));
+        let mut prefix = root.clone();
+        if !prefix.ends_with(&separator) {
+            prefix.extend(separator);
+        }
+        // Increase the last byte of the encoded separator to bound the descendant range.
+        let mut limit = prefix.clone();
+        *limit.last_mut().expect("directory prefix has a separator") += 1;
+        [root, prefix, limit]
     }
 }
 
@@ -121,7 +143,7 @@ impl Catalog {
         let version: i64 = transaction
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
-        if !(0..=2).contains(&version) {
+        if !(0..=3).contains(&version) {
             return Err(format!("Unsupported catalog version {version}."));
         }
         if version == 0 {
@@ -147,7 +169,18 @@ impl Catalog {
                 )
                 .map_err(error)?;
         }
+        if version < 3 {
+            transaction
+                .execute_batch(
+                    "ALTER TABLE items ADD COLUMN identity BLOB;
+                 PRAGMA user_version = 3;",
+                )
+                .map_err(error)?;
+        }
         transaction.commit().map_err(error)?;
+        connection
+            .execute_batch("CREATE TEMP TABLE unavailable_items (id INTEGER PRIMARY KEY);")
+            .map_err(error)?;
         Ok(Self(connection))
     }
 
@@ -160,24 +193,14 @@ impl Catalog {
     }
 
     pub fn search(&self, scope: &Scope, query: &TagQuery) -> Result<Vec<(i64, Item)>> {
-        let root = path_key(scope.path());
-        let separator = path_key(Path::new(std::path::MAIN_SEPARATOR_STR));
-        let mut prefix = root.clone();
-        if !prefix.ends_with(&separator) {
-            prefix.extend(separator);
-        }
-        // BLOB comparisons are bytewise. Increasing the last byte of the encoded
-        // separator (ASCII on Unix, UTF-16LE on Windows) bounds the descendant range.
-        let mut limit = prefix.clone();
-        *limit
-            .last_mut()
-            .expect("a directory prefix includes a separator") += 1;
+        let [root, prefix, limit] = scope.bounds();
 
         let mut statement = self
             .0
             .prepare(
                 "SELECT i.id, i.path, i.is_folder FROM items i
              WHERE (i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
+               AND i.id NOT IN (SELECT id FROM unavailable_items)
                AND NOT EXISTS (
                  SELECT 1 FROM json_each(?4) required
                  WHERE NOT EXISTS (
@@ -230,6 +253,7 @@ impl Catalog {
     ) -> Result<usize> {
         let expression = expression.trim();
         let query = TagQuery::parse(expression)?;
+        self.reconcile(scope)?;
         let count = self.search(scope, &query)?.len();
         let tx = self
             .0
@@ -381,15 +405,34 @@ fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
 
 fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
     let key = path_key(path);
+    let identity = identity::read(path).map_err(error)?;
+    let existing: Option<(i64, bool, Option<Vec<u8>>)> = tx
+        .query_row(
+            "SELECT id, is_folder, identity FROM items WHERE path = ?1",
+            [&key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(error)?;
+    if let Some((id, was_folder, old_identity)) = existing {
+        if was_folder != folder || (old_identity.is_some() && old_identity != identity) {
+            return Err("This path no longer identifies the tracked item. Run a search to reconcile the archive.".into());
+        }
+        if old_identity.is_none() && identity.is_some() {
+            tx.execute(
+                "UPDATE items SET identity = ?1 WHERE id = ?2",
+                params![identity, id],
+            )
+            .map_err(error)?;
+        }
+        return Ok(id);
+    }
     tx.execute(
-        "INSERT OR IGNORE INTO items (path, is_folder) VALUES (?1, ?2)",
-        params![&key, folder],
+        "INSERT INTO items (path, is_folder, identity) VALUES (?1, ?2, ?3)",
+        params![key, folder, identity],
     )
     .map_err(error)?;
-    tx.query_row("SELECT id FROM items WHERE path = ?1", [&key], |row| {
-        row.get(0)
-    })
-    .map_err(error)
+    Ok(tx.last_insert_rowid())
 }
 
 fn tags_for(tx: &Transaction<'_>, item_id: i64) -> Result<Vec<String>> {

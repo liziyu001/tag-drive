@@ -20,7 +20,7 @@ pub async fn start_mount(app: AppHandle, expression: String) -> Result<MountInfo
         state.lock().map_err(error)?.start(
             expression.trim().to_owned(),
             display_path(scope.path()),
-            || mount_catalog(&catalog(&app)?, &scope, &expression),
+            || mount_catalog(&mut catalog(&app)?, &scope, &expression),
         )
     })
     .await

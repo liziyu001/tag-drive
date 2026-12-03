@@ -2,6 +2,76 @@ use std::fs;
 
 use super::{Catalog, Scope};
 
+#[cfg(windows)]
+#[test]
+fn identity_recovery_follows_a_moved_folder_and_its_files_past_replacements() {
+    use crate::tag_search::TagQuery;
+
+    let fixture = tempfile::tempdir().unwrap();
+    let archive = fixture.path().join("archive");
+    let old = archive.join("日本映画");
+    let new = archive.join("修復版");
+    let name = "珍藏.mkv";
+    fs::create_dir_all(&old).unwrap();
+    fs::write(old.join(name), b"original").unwrap();
+    let scope = Scope::open(&archive).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    for path in [&old, &old.join(name)] {
+        catalog
+            .edit_tag(&scope.item(path).unwrap(), "move", true)
+            .unwrap();
+    }
+    fs::rename(&old, &new).unwrap();
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join(name), b"original").unwrap();
+
+    catalog.reconcile(&scope).unwrap();
+    let paths: Vec<_> = catalog
+        .search(&scope, &TagQuery::parse("+move").unwrap())
+        .unwrap()
+        .into_iter()
+        .map(|(_, item)| item.path)
+        .collect();
+    assert_eq!(paths.len(), 2);
+    assert!(paths.contains(&new.canonicalize().unwrap()));
+    assert!(paths.contains(&new.join(name).canonicalize().unwrap()));
+    assert!(
+        catalog
+            .track(&scope.item(&old.join(name)).unwrap())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn identity_recovery_preserves_items_in_an_unavailable_or_different_scope() {
+    let fixture = tempfile::tempdir().unwrap();
+    let archive = fixture.path().join("archive");
+    let left = archive.join("left");
+    let right = archive.join("right");
+    fs::create_dir_all(&left).unwrap();
+    fs::create_dir_all(&right).unwrap();
+    let origin = left.join("original.txt");
+    fs::write(&origin, b"source").unwrap();
+    let scope = Scope::open(&left).unwrap();
+    let other = Scope::open(&right).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog
+        .edit_tag(&scope.item(&origin).unwrap(), "keep", true)
+        .unwrap();
+    let disconnected = fixture.path().join("disconnected");
+    fs::rename(&left, &disconnected).unwrap();
+    catalog.reconcile(&scope).unwrap();
+    catalog.reconcile(&other).unwrap();
+    fs::rename(&disconnected, &left).unwrap();
+    catalog.reconcile(&scope).unwrap();
+    assert_eq!(
+        catalog.track(&scope.item(&origin).unwrap()).unwrap(),
+        ["keep"]
+    );
+}
+
 #[test]
 fn search_history_migrates_an_existing_catalog_and_records_successful_queries() {
     use super::path_key;

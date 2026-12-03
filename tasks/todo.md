@@ -96,9 +96,9 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 11. Reconnect moved items by filesystem identity
 
-- [ ] **Deliverable** — Record Windows volume and file IDs where supported and reconcile tracked paths inside the opened directory before serving results.
-- [ ] **Acceptance** — A same-volume file or folder rename or move retains assignments when the same ID is found inside the open scope. An unrelated replacement at the old path does not receive those tags. Unavailable sources and items outside the open scope retain their records.
-- [ ] **Verify** — Run the `identity_recovery` tests and exercise a file move, a directory move, same-path replacement, and an offline or inaccessible test root on Windows.
+- [x] **Deliverable** — Record Windows volume and file IDs where supported and reconcile tracked paths inside the opened directory before serving results.
+- [x] **Acceptance** — A same-volume file or folder rename or move retains assignments when the same ID is found inside the open scope. An unrelated replacement at the old path does not receive those tags. Unavailable sources and items outside the open scope retain their records.
+- [x] **Verify** — Run the `identity_recovery` tests and exercise a file move, a directory move, same-path replacement, and an offline or inaccessible test root on Windows.
 
 **Depends on** Tasks 2 and 9. **Medium** — `src-tauri/src/catalog.rs`, `src-tauri/src/catalog/identity.rs`, `src-tauri/src/catalog/reconcile.rs`, `src-tauri/src/lib.rs`, `src/App.svelte`.
 

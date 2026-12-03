@@ -24,15 +24,16 @@ pub fn mount_query(database: &Path, directory: &Path, expression: &str) -> Resul
     if !database.is_file() {
         return Err("Select an existing catalog.sqlite3 file.".into());
     }
-    mount_catalog(&Catalog::open(database)?, &scope, expression)
+    mount_catalog(&mut Catalog::open(database)?, &scope, expression)
 }
 
 pub(crate) fn mount_catalog(
-    catalog: &Catalog,
+    catalog: &mut Catalog,
     scope: &Scope,
     expression: &str,
 ) -> Result<MountedDrive> {
     let query = TagQuery::parse(expression)?;
+    catalog.reconcile(scope)?;
     let mut entries = project(catalog.search(scope, &query)?);
     allocate_names(&mut entries);
     MountedDrive::open(entries)

@@ -19,7 +19,7 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct Session {
     scope: Option<Scope>,
-    selected: Option<PathBuf>,
+    selected: Option<(PathBuf, Option<Vec<u8>>)>,
 }
 
 #[derive(Serialize)]
@@ -100,6 +100,7 @@ async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDire
             path: display_path(scope.path()),
             scan: scope.scan()?,
         };
+        catalog(&app)?.reconcile(&scope)?;
         let state = app.state::<Mutex<Session>>();
         *state.lock().map_err(error)? = Session {
             scope: Some(scope),
@@ -138,8 +139,11 @@ async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<Select
             return Err("The opened directory changed. Select the item again.".into());
         }
         let item = scope.item(&path)?;
-        let tags = catalog(&app)?.track(&item)?;
-        session.selected = Some(item.path.clone());
+        let mut catalog = catalog(&app)?;
+        catalog.reconcile(&scope)?;
+        let identity = item.filesystem_identity()?;
+        let tags = catalog.track(&item)?;
+        session.selected = Some((item.path.clone(), identity));
         Ok(Some(SelectedItem::new(item, tags)))
     })
     .await
@@ -155,8 +159,12 @@ fn with_selected<T>(
         .scope
         .as_ref()
         .ok_or("Open an archive directory first.")?;
-    let path = session.selected.as_ref().ok_or("Select an item first.")?;
-    operation(&mut catalog(app)?, scope.item(path)?)
+    let (path, identity) = session.selected.as_ref().ok_or("Select an item first.")?;
+    let item = scope.item(path)?;
+    if identity.is_some() && item.filesystem_identity()? != *identity {
+        return Err("The selected item changed. Select it again.".into());
+    }
+    operation(&mut catalog(app)?, item)
 }
 
 #[tauri::command]
