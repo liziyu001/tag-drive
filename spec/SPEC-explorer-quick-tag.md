@@ -1,6 +1,6 @@
 # Spec Delta: Explorer quick tagging — V1
 
-Status: approved for planning
+Status: implemented
 
 Baseline [catalog and tagging rules](capability-map.md#confirmed-behavior) and [desktop archive picker](SPEC-archive-item-picker.md).
 
@@ -27,6 +27,8 @@ The launch contract, with a sample path, is:
 ```
 
 Use the existing Rust/Tauri executable in a mode that opens only the quick-tag window. Parse the supplied target as a native Windows path and reuse the catalog's direct tag operation and source identity rules. Validate the target on launch and again before committing. Reject unsupported targets, including links or junctions, paths in a Tag Drive result mount, and files that are missing or replaced while the popup is open. Reading existing tags must leave the catalog untouched, including when it does not yet exist. Confirming records only the target and the requested assignment.
+
+When an unambiguous Windows file ID identifies a tracked item that moved on the same volume, show its existing tags and reuse its catalog record when the user confirms.
 
 ## Acceptance and verification
 
