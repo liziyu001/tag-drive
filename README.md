@@ -11,6 +11,8 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 
 The mounted drive keeps matching folders and skips intermediate folders that fail the query. Each match appears under its nearest matching folder, or at the drive root. Colliding names get numeric suffixes in the mount. File reads go to the originals, so availability still depends on the source archive.
 
+In the archive tree, use **Ctrl-click** to add or remove individual rows, or **Shift-click** to select a range of visible rows. For a batch, the panel shows the selection count and applies one tag to the selected files and folders. To return to one item, click a row or select a path with the text field or **Browse**.
+
 ## Build prerequisites
 
 - Windows with the Microsoft C++ Build Tools, a Windows SDK, and the WebView2 runtime. See [Tauri's Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows).

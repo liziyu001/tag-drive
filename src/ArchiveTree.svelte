@@ -17,15 +17,15 @@
   let {
     root,
     scopeId,
-    selectedPath,
+    selectedPaths,
     disabled,
     onSelect,
   }: {
     root: string;
     scopeId: number;
-    selectedPath?: string;
+    selectedPaths: string[];
     disabled: boolean;
-    onSelect: (path: string) => void;
+    onSelect: (paths: string[]) => void;
   } = $props();
 
   const rowHeight = 34;
@@ -130,6 +130,31 @@
     top = viewport.scrollTop;
   }
 
+  function selectRange(event: MouseEvent) {
+    if (!event.shiftKey || event.ctrlKey || event.metaKey || event.button !== 0)
+      return;
+    const target = event.target as Element;
+    if (target.closest('.chevron')) return;
+    const row = target.closest<HTMLElement>('.tree-row');
+    if (!row?.dataset.value) return;
+    const end = rows.findIndex(({ node }) => node.path === row.dataset.value);
+    if (end < 0) return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (disabled) return;
+    row.focus({ preventScroll: true });
+    const anchor = selectedPaths[0] ?? row.dataset.value;
+    const start = rows.findIndex(({ node }) => node.path === anchor);
+    if (start < 0) {
+      onSelect([row.dataset.value]);
+      return;
+    }
+    const range = rows
+      .slice(Math.min(start, end), Math.max(start, end) + 1)
+      .map(({ node }) => node.path);
+    onSelect([anchor, ...range.filter((path) => path !== anchor)]);
+  }
+
   export async function reveal(path: string, ancestors: string[]) {
     const request = ++revealRevision;
     for (const [index, parent] of ancestors.entries()) {
@@ -209,16 +234,17 @@
 
 <TreeView
   {collection}
+  selectionMode="multiple"
   expandOnClick={false}
   expandedValue={expanded}
-  selectedValue={selectedPath ? [selectedPath] : []}
+  selectedValue={selectedPaths}
   defaultFocusedValue={root}
   onFocusChange={({ focusedValue }) => {
     focused = focusedValue;
   }}
   onExpandedChange={({ expandedValue }) => changeExpanded(expandedValue)}
   onSelectionChange={({ selectedValue }) => {
-    if (!disabled && selectedValue[0]) onSelect(selectedValue[0]);
+    if (!disabled) onSelect(selectedValue);
   }}
   scrollToIndexFn={({ index }) => scrollToIndex(index)}
 >
@@ -230,6 +256,7 @@
         class="archive-tree"
         bind:this={viewport}
         bind:clientHeight={height}
+        onclickcapture={selectRange}
         onscroll={() => {
           if (viewport) top = viewport.scrollTop;
         }}
@@ -356,6 +383,7 @@
     height: 100%;
     padding-inline: calc(0.375rem + var(--indent)) 0.375rem;
     cursor: pointer;
+    user-select: none;
     color: var(--app-text);
   }
   .placed :global(.tree-row.file) {

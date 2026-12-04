@@ -25,7 +25,12 @@ struct Session {
     scope: Option<Scope>,
     scope_id: u64,
     selection_request: u64,
-    selected: Option<(PathBuf, Option<Vec<u8>>)>,
+    selected: Option<ActiveSelection>,
+}
+
+enum ActiveSelection {
+    Single(Item),
+    Batch(Vec<Item>),
 }
 
 impl Session {
@@ -71,7 +76,7 @@ struct RecursiveResult {
 }
 
 impl SelectedItem {
-    fn new(scope: &Scope, item: Item, tags: Vec<String>) -> Self {
+    fn new(scope: &Scope, item: &Item, tags: Vec<String>) -> Self {
         let mut ancestors: Vec<_> = item
             .path
             .ancestors()
@@ -227,18 +232,79 @@ async fn pick_item(
                 .transpose()?,
         };
         let Some(path) = path else { return Ok(None) };
-        let item = archive_picker::resolve_item(&scope, &path)?;
+        let item = capture_selection_item(&scope, &path)?;
         let state = app.state::<Mutex<Session>>();
         let mut session = state.lock().map_err(error)?;
         session.check_selection(scope_id, request_id)?;
         let mut catalog = catalog(&app)?;
         catalog.reconcile(&scope)?;
-        let identity = item.filesystem_identity()?;
         let tags = catalog.track(&item)?;
-        session.selected = Some((item.path.clone(), identity));
-        Ok(Some(SelectedItem::new(&scope, item, tags)))
+        let details = SelectedItem::new(&scope, &item, tags);
+        session.selected = Some(ActiveSelection::Single(item));
+        Ok(Some(details))
     })
     .await
+}
+
+fn capture_selection_item(scope: &Scope, path: &Path) -> Result<Item> {
+    let mut item = archive_picker::resolve_item(scope, path)?;
+    item.known_identity = item.filesystem_identity()?;
+    Ok(item)
+}
+
+fn capture_archive_batch(scope: &Scope, paths: Vec<String>) -> Result<Option<ActiveSelection>> {
+    use std::collections::HashSet;
+
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    let mut seen = HashSet::new();
+    let mut items = Vec::with_capacity(paths.len());
+    for path in paths {
+        let item = capture_selection_item(scope, Path::new(&path))
+            .map_err(|issue| format!("{path}\n{issue}"))?;
+        if seen.insert(item.path.clone()) {
+            items.push(item);
+        }
+    }
+    if items.len() < 2 {
+        return Err("Choose at least two different items for batch tagging.".into());
+    }
+    Ok(Some(ActiveSelection::Batch(items)))
+}
+
+#[tauri::command]
+async fn pick_archive_batch(
+    app: AppHandle,
+    scope_id: u64,
+    request_id: u64,
+    paths: Vec<String>,
+) -> Result<()> {
+    let scope = app
+        .state::<Mutex<Session>>()
+        .lock()
+        .map_err(error)?
+        .begin_selection(scope_id, request_id)?;
+    background(move || {
+        let selected = capture_archive_batch(&scope, paths)?;
+        let state = app.state::<Mutex<Session>>();
+        let mut session = state.lock().map_err(error)?;
+        session.check_selection(scope_id, request_id)?;
+        session.selected = selected;
+        Ok(())
+    })
+    .await
+}
+
+fn revalidate_selection_item(scope: &Scope, selected: &Item) -> Result<Item> {
+    let item = capture_selection_item(scope, &selected.path)?;
+    if item.path != selected.path
+        || item.folder != selected.folder
+        || item.known_identity != selected.known_identity
+    {
+        return Err("The selected item changed. Select it again.".into());
+    }
+    Ok(item)
 }
 
 fn with_selected<T>(
@@ -251,11 +317,10 @@ fn with_selected<T>(
         .scope
         .as_ref()
         .ok_or("Open an archive directory first.")?;
-    let (path, identity) = session.selected.as_ref().ok_or("Select an item first.")?;
-    let item = archive_picker::resolve_item(scope, path)?;
-    if identity.is_some() && item.filesystem_identity()? != *identity {
-        return Err("The selected item changed. Select it again.".into());
-    }
+    let Some(ActiveSelection::Single(selected)) = session.selected.as_ref() else {
+        return Err("Select a single item first.".into());
+    };
+    let item = revalidate_selection_item(scope, selected)?;
     operation(&mut catalog(app)?, scope, item)
 }
 
@@ -264,8 +329,39 @@ async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedIte
     background(move || {
         with_selected(&app, |catalog, scope, item| {
             let tags = catalog.edit_tag(&item, &name, add)?;
-            Ok(SelectedItem::new(scope, item, tags))
+            Ok(SelectedItem::new(scope, &item, tags))
         })
+    })
+    .await
+}
+
+fn tag_archive_batch(
+    catalog: &mut Catalog,
+    scope: &Scope,
+    items: &[Item],
+    name: &str,
+) -> Result<usize> {
+    for item in items {
+        revalidate_selection_item(scope, item)
+            .map_err(|issue| format!("{}\n{issue}", display_path(&item.path)))?;
+    }
+    catalog.add_quick_tag(items, name)?;
+    Ok(items.len())
+}
+
+#[tauri::command]
+async fn add_archive_batch_tag(app: AppHandle, name: String) -> Result<usize> {
+    background(move || {
+        let state = app.state::<Mutex<Session>>();
+        let session = state.lock().map_err(error)?;
+        let scope = session
+            .scope
+            .as_ref()
+            .ok_or("Open an archive directory first.")?;
+        let Some(ActiveSelection::Batch(items)) = session.selected.as_ref() else {
+            return Err("Select two or more items first.".into());
+        };
+        tag_archive_batch(&mut catalog(&app)?, scope, items, &name)
     })
     .await
 }
@@ -276,7 +372,7 @@ async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult
         with_selected(&app, |catalog, scope, item| {
             let (count, tags) = catalog.recursive_apply(&item, &name)?;
             Ok(RecursiveResult {
-                selected: SelectedItem::new(scope, item, tags),
+                selected: SelectedItem::new(scope, &item, tags),
                 count,
             })
         })
@@ -287,6 +383,52 @@ async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult
 #[cfg(test)]
 mod picker_tests {
     use super::*;
+
+    #[test]
+    fn archive_batch_validates_scope_and_saves_only_selected_items() {
+        let fixture = tempfile::tempdir().unwrap();
+        let archive = fixture.path().join("archive");
+        let folder = archive.join("資料");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(archive.join("映画.txt"), "file").unwrap();
+        fs::write(folder.join("child.txt"), "child").unwrap();
+        fs::write(fixture.path().join("outside.txt"), "outside").unwrap();
+        let scope = Scope::open(&archive).unwrap();
+        assert!(
+            capture_archive_batch(&scope, vec!["映画.txt".into(), "../outside.txt".into()])
+                .is_err()
+        );
+        assert!(capture_archive_batch(&scope, vec!["映画.txt".into(), "映画.txt".into()]).is_err());
+        assert!(capture_archive_batch(&scope, Vec::new()).unwrap().is_none());
+        let Some(ActiveSelection::Batch(items)) =
+            capture_archive_batch(&scope, vec!["映画.txt".into(), "資料".into()]).unwrap()
+        else {
+            panic!("expected a batch");
+        };
+        let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+        assert_eq!(
+            tag_archive_batch(&mut catalog, &scope, &items, "珍藏").unwrap(),
+            2
+        );
+        tag_archive_batch(&mut catalog, &scope, &items, "珍藏").unwrap();
+        let matches = catalog
+            .search(&scope, &tag_search::TagQuery::parse("+珍藏").unwrap())
+            .unwrap();
+        assert_eq!(matches.len(), 2);
+        assert!(matches.iter().any(|(_, item)| item.folder));
+        assert!(
+            !matches
+                .iter()
+                .any(|(_, item)| item.path.ends_with("child.txt"))
+        );
+
+        fs::remove_file(archive.join("映画.txt")).unwrap();
+        assert!(tag_archive_batch(&mut catalog, &scope, &items, "invalid").is_err());
+        let matches = catalog
+            .search(&scope, &tag_search::TagQuery::parse("+invalid").unwrap())
+            .unwrap();
+        assert!(matches.is_empty());
+    }
 
     #[test]
     fn archive_picker_rejects_late_selection_for_the_same_or_an_older_scope() {
@@ -406,7 +548,9 @@ pub fn run() {
             open_directory,
             list_archive_children,
             pick_item,
+            pick_archive_batch,
             edit_tag,
+            add_archive_batch_tag,
             recursive_apply,
             save_recovery_fingerprint,
             run_search,

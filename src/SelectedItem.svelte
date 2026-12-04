@@ -32,6 +32,9 @@
     busy?: boolean;
   } = $props();
   let selected = $state<Item | null>(null);
+  let selectedPaths = $state.raw<string[]>([]);
+  let previewPaths = $state.raw<string[] | null>(null);
+  let queuedPaths: string[] | null = null;
   let pathDraft = $state('');
   let pathIssue = $state('');
   let tree = $state<ArchiveTree>();
@@ -41,6 +44,7 @@
   let issue = $state('');
   let tagInput = $state<HTMLInputElement>();
   const unavailable = $derived(disabled || busy);
+  const treeDisabled = $derived(disabled || (busy && previewPaths === null));
   const selectedName = $derived(
     selected?.path.split(/[\\/]/).filter(Boolean).at(-1),
   );
@@ -72,6 +76,7 @@
       });
       if (!item) return;
       selected = item;
+      selectedPaths = [item.path];
       pathDraft = item.path;
       name = '';
       message = '';
@@ -83,6 +88,57 @@
     } finally {
       busy = false;
     }
+  }
+
+  async function selectRows(paths: string[]) {
+    if (treeDisabled) return;
+    queuedPaths = paths;
+    const selectingRows = previewPaths !== null;
+    previewPaths = paths;
+    if (selectingRows) return;
+    // Keep row clicks responsive while Rust validates the preceding selection.
+    while (queuedPaths !== null) {
+      const next = queuedPaths;
+      queuedPaths = null;
+      await commitRows(next);
+    }
+    previewPaths = null;
+  }
+
+  async function commitRows(paths: string[]) {
+    if (unavailable) return;
+    if (paths.length === 1) {
+      await pick({ kind: 'path', path: paths[0] }, false);
+      return;
+    }
+    tree?.cancelReveal();
+    pathIssue = '';
+    await perform(async () => {
+      await invoke('pick_archive_batch', {
+        scopeId,
+        requestId: ++requestId,
+        paths,
+      });
+      selected = null;
+      selectedPaths = paths;
+      pathDraft = '';
+      name = '';
+    });
+  }
+
+  async function addTag() {
+    if (selected) {
+      await editTag(name, true);
+      return;
+    }
+    await perform(async () => {
+      const count = await invoke<number>('add_archive_batch_tag', { name });
+      onCatalogChange();
+      name = '';
+      message = `Tag applied to ${count.toLocaleString()} items.`;
+    });
+    await tick();
+    tagInput?.focus();
   }
 
   async function editTag(tag: string, add: boolean) {
@@ -120,7 +176,9 @@
 </script>
 
 <section class="panel item-panel" aria-labelledby="tags-heading">
-  <h2 id="tags-heading">Selected item</h2>
+  <h2 id="tags-heading">
+    {selectedPaths.length > 1 ? 'Selected items' : 'Selected item'}
+  </h2>
   <ArchivePathBar
     bind:value={pathDraft}
     issue={pathIssue}
@@ -132,9 +190,9 @@
     bind:this={tree}
     {root}
     {scopeId}
-    selectedPath={selected?.path}
-    disabled={unavailable}
-    onSelect={(path) => pick({ kind: 'path', path }, false)}
+    selectedPaths={previewPaths ?? selectedPaths}
+    disabled={treeDisabled}
+    onSelect={selectRows}
   />
 
   {#if selected}
@@ -170,10 +228,17 @@
     {:else}
       <p class="muted">No tags assigned.</p>
     {/if}
+  {:else if selectedPaths.length > 1}
+    <p aria-live="polite">
+      {selectedPaths.length.toLocaleString()} items selected
+    </p>
+  {/if}
+
+  {#if selectedPaths.length}
     <form
       onsubmit={(event) => {
         event.preventDefault();
-        if (name.trim()) void editTag(name, true);
+        if (name.trim()) void addTag();
       }}
     >
       <label for="tag-name">Tag name</label>
@@ -195,7 +260,7 @@
         </button>
       </div>
     </form>
-    {#if selected.folder}
+    {#if selected?.folder}
       <div>
         <button
           type="button"
@@ -206,7 +271,7 @@
           Recursive apply
         </button>
       </div>
-    {:else}
+    {:else if selected}
       <div>
         <button
           type="button"
