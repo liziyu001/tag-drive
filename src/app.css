@@ -1,0 +1,118 @@
+@import 'tailwindcss';
+@import '@skeletonlabs/skeleton';
+@import '@skeletonlabs/skeleton-svelte';
+@import '@skeletonlabs/skeleton/themes/wintry';
+
+:root {
+  color-scheme: light dark;
+  --app-bg: #f3f6fa;
+  --app-surface: #fff;
+  --app-muted-surface: #edf2f9;
+  --app-text: #182437;
+  --app-muted: #506077;
+  --app-border: #d6dfea;
+  --app-input-border: #788aa0;
+  --app-accent: #245bb8;
+  --app-accent-hover: #194a9c;
+  --app-on-accent: #fff;
+  --app-tint: #e6efff;
+  --app-danger: #a22931;
+  --app-error-bg: #fff0f0;
+  --app-error-border: #e4a4a8;
+  --app-confirm: #206149;
+  --app-confirm-bg: #e6f4ed;
+  --app-confirm-border: #aacdbb;
+  --app-focus: #245bb8;
+  --app-radius: 8px;
+  --app-control: 42px;
+  --app-font: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --app-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-bg: #151c28;
+    --app-surface: #1d2736;
+    --app-muted-surface: #242f40;
+    --app-text: #eef3fc;
+    --app-muted: #b5c2d6;
+    --app-border: #354359;
+    --app-input-border: #8191a8;
+    --app-accent: #82aeff;
+    --app-accent-hover: #9abfff;
+    --app-on-accent: #101c33;
+    --app-tint: #283e60;
+    --app-danger: #ffb4b6;
+    --app-error-bg: #42282f;
+    --app-error-border: #925760;
+    --app-confirm: #ace0c4;
+    --app-confirm-bg: #223b37;
+    --app-confirm-border: #4c7265;
+    --app-focus: #a2c4ff;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--app-text);
+  font: 15px / 1.5 var(--app-font);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--app-focus);
+  outline-offset: 2px;
+}
+
+.btn.app-button {
+  gap: 0.5rem;
+  min-width: var(--app-control);
+  min-height: var(--app-control);
+  padding: 0.5rem 0.875rem;
+  border: 1px solid var(--app-input-border);
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  color: var(--app-text);
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+}
+
+.btn.app-button:hover:not(:disabled) {
+  background: var(--app-muted-surface);
+}
+
+.btn.app-button.primary {
+  border-color: var(--app-accent);
+  background: var(--app-accent);
+  color: var(--app-on-accent);
+}
+
+.btn.app-button.primary:hover:not(:disabled) {
+  border-color: var(--app-accent-hover);
+  background: var(--app-accent-hover);
+}
+
+.btn.app-button.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.btn.app-button.icon-button {
+  padding-inline: 0.5rem;
+}
+
+.btn.app-button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.app-button svg {
+  flex: none;
+}

@@ -2,6 +2,7 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import { onMount } from 'svelte';
   import SearchPanel from './SearchPanel.svelte';
+  import './app.css';
 
   type OpenDirectory = {
     path: string;
@@ -91,7 +92,11 @@
 
 <main>
   <h1>Tag Drive</h1>
-  <button disabled={!desktop || busy} onclick={() => openDirectory()}>
+  <button
+    class="btn app-button primary"
+    disabled={!desktop || busy}
+    onclick={() => openDirectory()}
+  >
     Open directory
   </button>
 
@@ -181,11 +186,6 @@
 </main>
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: system-ui, sans-serif;
-  }
-
   main {
     max-width: 48rem;
     margin: 3rem auto;
