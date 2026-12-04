@@ -4,6 +4,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { protectComposition } from './input';
   import SearchHistory, { type HistoryEntry } from './SearchHistory.svelte';
+  import TagFilterPreview from './TagFilterPreview.svelte';
 
   let {
     disabled,
@@ -166,6 +167,9 @@
         {count === 1 ? 'match' : 'matches'}.{/if}
     </p>
     {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
+    {#if import.meta.env.DEV || import.meta.env.VITE_TAG_FILTER_PREVIEW === '1'}
+      <TagFilterPreview />
+    {/if}
   </section>
   {@render itemPanel()}
   <SearchHistory
