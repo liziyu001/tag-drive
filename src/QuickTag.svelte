@@ -3,7 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { protectComposition } from './input';
 
-  type Target = { name: string; path: string };
+  type Target = { name: string; path: string; tags: string[] };
   let item = $state<Target | null>(null);
   let input = $state<HTMLInputElement>();
   let tag = $state('');
@@ -69,6 +69,13 @@
   {#if item}
     <p class="item-name" title={item.name}>{item.name}</p>
     <p class="item-path muted" title={item.path}>{item.path}</p>
+    {#if item.tags.length}
+      <ul class="existing-tags" aria-label="Existing tags" role="list">
+        {#each item.tags as assigned (assigned)}
+          <li>{assigned}</li>
+        {/each}
+      </ul>
+    {/if}
   {:else if !issue}
     <p class="muted" role="status">Opening item…</p>
   {/if}
@@ -123,6 +130,23 @@
   }
   .item-path {
     font-size: 0.875rem;
+  }
+  .existing-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    max-height: 4.5rem;
+    margin-top: 0.5rem;
+    overflow: auto;
+  }
+  .existing-tags li {
+    max-width: 100%;
+    padding: 0.125rem 0.5rem;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: var(--app-tint);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
   }
   form {
     display: grid;

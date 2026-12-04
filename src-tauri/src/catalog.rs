@@ -5,7 +5,7 @@ mod fingerprint;
 pub(crate) mod identity;
 mod reconcile;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
 use crate::tag_search::{TagQuery, tag_literal};
@@ -145,6 +145,48 @@ pub struct HistoryEntry {
 }
 
 impl Catalog {
+    pub(crate) fn existing_tags(database: &Path, item: &Item) -> Result<Vec<String>> {
+        match fs::metadata(database) {
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(issue) => return Err(error(issue)),
+        }
+        let mut connection =
+            Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .map_err(error)?;
+        let snapshot = connection.transaction().map_err(error)?;
+        let version: i64 = snapshot
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(error)?;
+        let key = path_key(&item.path);
+        let item_id: Option<i64> = match version {
+            0 => return Ok(Vec::new()),
+            1..=2 => snapshot.query_row(
+                "SELECT id FROM items WHERE path = ?1 AND is_folder = ?2",
+                params![key, item.folder],
+                |row| row.get(0),
+            ),
+            3..=4 => snapshot.query_row(
+                "SELECT id FROM items WHERE path = ?1 AND is_folder = ?2
+                 AND (identity IS NULL OR identity = ?3)",
+                params![key, item.folder, item.known_identity],
+                |row| row.get(0),
+            ),
+            _ => return Err(format!("Unsupported catalog version {version}.")),
+        }
+        .optional()
+        .map_err(error)?;
+        let item_id = if item_id.is_none() && version >= 3 {
+            quick_tag_moved_item(&snapshot, item)?
+        } else {
+            item_id
+        };
+        match item_id {
+            Some(id) => tags_for(&snapshot, id),
+            None => Ok(Vec::new()),
+        }
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let mut connection = Connection::open(path).map_err(error)?;
         connection
@@ -368,6 +410,20 @@ impl Catalog {
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
+        self.change_tag(item, tag, add, false)
+    }
+
+    pub(crate) fn add_quick_tag(&mut self, item: &Item, tag: &str) -> Result<()> {
+        self.change_tag(item, tag, true, true).map(|_| ())
+    }
+
+    fn change_tag(
+        &mut self,
+        item: &Item,
+        tag: &str,
+        add: bool,
+        follow_move: bool,
+    ) -> Result<Vec<String>> {
         let tag = tag_name(tag)?;
         let tx = self
             .0
@@ -377,7 +433,16 @@ impl Catalog {
         if item.known_identity.is_some() && item.known_identity != identity {
             return Err("The selected item changed. Select it again.".into());
         }
-        let item_id = ensure_item_with_identity(&tx, &item.path, item.folder, identity)?;
+        let item_id = if follow_move && let Some(moved) = quick_tag_moved_item(&tx, item)? {
+            tx.execute(
+                "UPDATE items SET path = ?1 WHERE id = ?2",
+                params![path_key(&item.path), moved],
+            )
+            .map_err(error)?;
+            moved
+        } else {
+            ensure_item_with_identity(&tx, &item.path, item.folder, identity)?
+        };
         if add {
             assign(&tx, item_id, ensure_tag(&tx, tag)?)?;
         } else {
@@ -464,6 +529,49 @@ fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
     }
 }
 
+fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i64>> {
+    let Some(identity) = item.known_identity.as_deref() else {
+        return Ok(None);
+    };
+    let recorded_here: bool = connection
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE path = ?1)",
+            [path_key(&item.path)],
+            |row| row.get(0),
+        )
+        .map_err(error)?;
+    if recorded_here {
+        return Ok(None);
+    }
+
+    // An explicit selection can find a moved item by ID without scanning its archive.
+    let mut statement = connection
+        .prepare("SELECT id, path FROM items WHERE identity = ?1 AND is_folder = ?2 LIMIT 2")
+        .map_err(error)?;
+    let mut records = statement
+        .query(params![identity, item.folder])
+        .map_err(error)?;
+    let Some(record) = records.next().map_err(error)? else {
+        return Ok(None);
+    };
+    let id = record.get(0).map_err(error)?;
+    let previous = path_from_key(record.get(1).map_err(error)?)?;
+    if records.next().map_err(error)?.is_some() {
+        return Ok(None);
+    }
+    let displaced = match fs::symlink_metadata(&previous) {
+        Err(issue) => matches!(
+            issue.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        ),
+        Ok(metadata) if !is_link(&metadata) => {
+            identity::read(&previous).is_ok_and(|old| old.is_some_and(|old| old != identity))
+        }
+        Ok(_) => false,
+    };
+    Ok(displaced.then_some(id))
+}
+
 fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
     let identity = identity::read(path).map_err(error)?;
     ensure_item_with_identity(tx, path, folder, identity)
@@ -505,8 +613,8 @@ fn ensure_item_with_identity(
     Ok(tx.last_insert_rowid())
 }
 
-fn tags_for(tx: &Transaction<'_>, item_id: i64) -> Result<Vec<String>> {
-    let mut statement = tx.prepare(
+fn tags_for(connection: &Connection, item_id: i64) -> Result<Vec<String>> {
+    let mut statement = connection.prepare(
         "SELECT tags.name FROM tags JOIN item_tags ON tags.id = item_tags.tag_id WHERE item_tags.item_id = ?1 ORDER BY tags.name",
     ).map_err(error)?;
     statement

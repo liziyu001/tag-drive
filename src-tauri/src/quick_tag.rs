@@ -12,7 +12,7 @@ use crate::{
     archive_picker::check_path,
     background, catalog,
     catalog::{Catalog, Item, Result, error},
-    display_path,
+    catalog_path, display_path,
 };
 
 pub(crate) const WINDOW: &str = "quick-tag";
@@ -107,7 +107,7 @@ fn require_source_volume(path: &Path) -> Result<()> {
 }
 
 fn save(catalog: &mut Catalog, item: &Item, tag: &str) -> Result<()> {
-    catalog.edit_tag(item, tag, true).map(|_| ())
+    catalog.add_quick_tag(item, tag)
 }
 
 fn revalidate(item: &Item) -> Result<()> {
@@ -125,6 +125,7 @@ fn revalidate(item: &Item) -> Result<()> {
 pub(crate) struct TargetDetails {
     name: String,
     path: String,
+    tags: Vec<String>,
 }
 
 #[tauri::command]
@@ -133,10 +134,8 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<TargetDetails> {
         let state = app.state::<QuickTag>();
         let path = state.path.as_ref().ok_or("Quick tagging is not active.")?;
         let path = path.as_ref().map_err(Clone::clone)?;
-        let resolved = resolve_target(path)?;
-        let mut target = state.item.lock().map_err(error)?;
-        let item = target.get_or_insert(resolved);
-        Ok(TargetDetails {
+        let item = resolve_target(path)?;
+        let details = TargetDetails {
             name: item
                 .path
                 .file_name()
@@ -144,7 +143,11 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<TargetDetails> {
                 .to_string_lossy()
                 .into_owned(),
             path: display_path(&item.path),
-        })
+            tags: Catalog::existing_tags(&catalog_path(&app)?, &item)?,
+        };
+        let mut target = state.item.lock().map_err(error)?;
+        target.get_or_insert(item);
+        Ok(details)
     })
     .await
 }
@@ -221,6 +224,66 @@ mod tests {
         assert_eq!(matches[0].1.path, item.path);
     }
 
+    #[test]
+    fn quick_tag_reads_tags_without_tracking() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("catalog.sqlite3");
+        let source = directory.path().join("映画.txt");
+        let untracked = directory.path().join("untracked.txt");
+        fs::write(&source, b"source").unwrap();
+        fs::write(&untracked, b"untracked").unwrap();
+        let tracked = resolve_target(&source).unwrap();
+        let untracked = resolve_target(&untracked).unwrap();
+        assert!(
+            Catalog::existing_tags(&database, &tracked)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!database.exists());
+        save(&mut Catalog::open(&database).unwrap(), &tracked, "珍藏").unwrap();
+        let before = fs::read(&database).unwrap();
+        assert_eq!(
+            Catalog::existing_tags(&database, &tracked).unwrap(),
+            ["珍藏"]
+        );
+        assert!(
+            Catalog::existing_tags(&database, &untracked)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(fs::read(&database).unwrap(), before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn quick_tag_keeps_previous_tags_after_a_same_volume_rename() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("catalog.sqlite3");
+        let previous = directory.path().join("source.txt");
+        let current = directory.path().join("renamed.txt");
+        fs::write(&previous, b"source").unwrap();
+        let mut catalog = Catalog::open(&database).unwrap();
+        let original = resolve_target(&previous).unwrap();
+        catalog.edit_tag(&original, "previous", true).unwrap();
+        fs::rename(previous, &current).unwrap();
+        let item = resolve_target(&current).unwrap();
+        assert_eq!(
+            Catalog::existing_tags(&database, &item).unwrap(),
+            ["previous"]
+        );
+        save(&mut catalog, &item, "quick").unwrap();
+        assert_eq!(
+            Catalog::existing_tags(&database, &item).unwrap(),
+            ["previous", "quick"]
+        );
+        let scope = Scope::open(directory.path()).unwrap();
+        let matches = catalog
+            .search(&scope, &TagQuery::parse("").unwrap())
+            .unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].1.path, item.path);
+    }
+
     #[cfg(windows)]
     #[test]
     fn quick_tag_rejects_a_replaced_target() {
@@ -228,11 +291,19 @@ mod tests {
         let path = directory.path().join("source.txt");
         fs::write(&path, b"original").unwrap();
         let item = resolve_target(&path).unwrap();
+        let database = directory.path().join("catalog.sqlite3");
+        let mut catalog = Catalog::open(&database).unwrap();
+        save(&mut catalog, &item, "original tag").unwrap();
         fs::rename(&path, directory.path().join("moved.txt")).unwrap();
         fs::write(&path, b"replacement").unwrap();
         assert!(revalidate(&item).is_err());
-        let mut catalog = Catalog::open(&directory.path().join("catalog.sqlite3")).unwrap();
         assert!(save(&mut catalog, &item, "test").is_err());
+        let replacement = resolve_target(&path).unwrap();
+        assert!(
+            Catalog::existing_tags(&database, &replacement)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[cfg(windows)]
