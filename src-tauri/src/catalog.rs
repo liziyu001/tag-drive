@@ -410,39 +410,12 @@ impl Catalog {
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
-        self.change_tag(item, tag, add, false)
-    }
-
-    pub(crate) fn add_quick_tag(&mut self, item: &Item, tag: &str) -> Result<()> {
-        self.change_tag(item, tag, true, true).map(|_| ())
-    }
-
-    fn change_tag(
-        &mut self,
-        item: &Item,
-        tag: &str,
-        add: bool,
-        follow_move: bool,
-    ) -> Result<Vec<String>> {
         let tag = tag_name(tag)?;
         let tx = self
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(error)?;
-        let identity = item.filesystem_identity()?;
-        if item.known_identity.is_some() && item.known_identity != identity {
-            return Err("The selected item changed. Select it again.".into());
-        }
-        let item_id = if follow_move && let Some(moved) = quick_tag_moved_item(&tx, item)? {
-            tx.execute(
-                "UPDATE items SET path = ?1 WHERE id = ?2",
-                params![path_key(&item.path), moved],
-            )
-            .map_err(error)?;
-            moved
-        } else {
-            ensure_item_with_identity(&tx, &item.path, item.folder, identity)?
-        };
+        let item_id = resolve_tag_item(&tx, item, false)?;
         if add {
             assign(&tx, item_id, ensure_tag(&tx, tag)?)?;
         } else {
@@ -451,6 +424,21 @@ impl Catalog {
         let tags = tags_for(&tx, item_id)?;
         tx.commit().map_err(error)?;
         Ok(tags)
+    }
+
+    pub(crate) fn add_quick_tag(&mut self, items: &[Item], tag: &str) -> Result<()> {
+        let tag = tag_name(tag)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let tag_id = ensure_tag(&tx, tag)?;
+        for item in items {
+            let id = resolve_tag_item(&tx, item, true)
+                .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
+            assign(&tx, id, tag_id)?;
+        }
+        tx.commit().map_err(error)
     }
 
     pub fn recursive_apply(&mut self, folder: &Item, tag: &str) -> Result<(usize, Vec<String>)> {
@@ -570,6 +558,22 @@ fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i
         Ok(_) => false,
     };
     Ok(displaced.then_some(id))
+}
+
+fn resolve_tag_item(tx: &Transaction<'_>, item: &Item, follow_move: bool) -> Result<i64> {
+    let identity = item.filesystem_identity()?;
+    if item.known_identity.is_some() && item.known_identity != identity {
+        return Err("The selected item changed. Select it again.".into());
+    }
+    if follow_move && let Some(moved) = quick_tag_moved_item(tx, item)? {
+        tx.execute(
+            "UPDATE items SET path = ?1 WHERE id = ?2",
+            params![path_key(&item.path), moved],
+        )
+        .map_err(error)?;
+        return Ok(moved);
+    }
+    ensure_item_with_identity(tx, &item.path, item.folder, identity)
 }
 
 fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {

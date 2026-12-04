@@ -12,22 +12,27 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$legacyQuickTagPaths = @(
+    'Software\Classes\*\shell\TagDrive.QuickTag',
+    'Software\Classes\Directory\shell\TagDrive.QuickTag'
+)
+$quickTagClsid = '{0EBEC362-F901-4D20-84D8-A791132C2DAC}'
+$quickTagServer = "Software\Classes\CLSID\$quickTagClsid"
 if ($Verb -eq 'OpenFolder') {
     $verbPaths = @('Software\Classes\Directory\shell\TagDrive.OpenFolder')
     $label = 'Open with Tag Drive'
     $launch = '"{0}" "%1"'
 } else {
-    $verbPaths = @(
-        'Software\Classes\*\shell\TagDrive.QuickTag',
-        'Software\Classes\Directory\shell\TagDrive.QuickTag'
-    )
+    $verbPaths = @('Software\Classes\AllFilesystemObjects\shell\TagDrive.QuickTag')
     $label = 'Tag with Tag Drive' + [char]0x2026
-    $launch = '"{0}" --quick-tag "%1"'
 }
 
 if ($Disable) {
     foreach ($verbPath in $verbPaths) {
         [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($verbPath, $false)
+    }
+    if ($Verb -eq 'QuickTag') {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($quickTagServer, $false)
     }
 } else {
     $executable = Get-Item -LiteralPath $ExecutablePath
@@ -35,21 +40,40 @@ if ($Disable) {
         throw 'Choose a Tag Drive executable.'
     }
 
-    $command = $launch -f $executable.FullName
+    if ($Verb -eq 'QuickTag') {
+        $serverKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("$quickTagServer\LocalServer32")
+        try {
+            $serverKey.SetValue('', ('"{0}" --explorer-command-server' -f $executable.FullName))
+        } finally {
+            $serverKey.Dispose()
+        }
+    }
     foreach ($verbPath in $verbPaths) {
         $verbKey = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey($verbPath)
         try {
             $verbKey.SetValue('MUIVerb', $label)
-            $verbKey.SetValue('MultiSelectModel', 'Single')
             $invocation = $verbKey.CreateSubKey('command')
             try {
-                $invocation.SetValue('', $command)
+                if ($Verb -eq 'QuickTag') {
+                    $verbKey.SetValue('MultiSelectModel', 'Player')
+                    $invocation.SetValue('', '')
+                    $invocation.SetValue('DelegateExecute', $quickTagClsid)
+                } else {
+                    $verbKey.SetValue('MultiSelectModel', 'Single')
+                    $invocation.SetValue('', ($launch -f $executable.FullName))
+                }
             } finally {
                 $invocation.Dispose()
             }
         } finally {
             $verbKey.Dispose()
         }
+    }
+}
+
+if ($Verb -eq 'QuickTag') {
+    foreach ($verbPath in $legacyQuickTagPaths) {
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($verbPath, $false)
     }
 }
 

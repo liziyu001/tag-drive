@@ -3,6 +3,8 @@ mod catalog;
 #[cfg(windows)]
 mod desktop_mount;
 #[cfg(windows)]
+mod explorer_command;
+#[cfg(windows)]
 pub mod mount;
 mod quick_tag;
 mod tag_search;
@@ -359,6 +361,16 @@ async fn remove_search(app: AppHandle, id: i64) -> Result<()> {
 }
 
 pub fn run() {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).as_deref()
+        == Some(std::ffi::OsStr::new("--explorer-command-server"))
+    {
+        if let Err(issue) = explorer_command::run() {
+            eprintln!("Tag Drive Explorer command: {issue}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let quick_tag = quick_tag::launch_target(std::env::args_os().skip(1));
     let mut context = tauri::generate_context!();
     if quick_tag.is_some() {

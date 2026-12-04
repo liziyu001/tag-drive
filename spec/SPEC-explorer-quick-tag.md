@@ -2,6 +2,8 @@
 
 Status: implemented
 
+The Windows 10 [Explorer registration guide](../README.md#tag-from-file-explorer) also covers the subsequent batch-tagging workflow.
+
 Baseline [catalog and tagging rules](capability-map.md#confirmed-behavior) and [desktop archive picker](SPEC-archive-item-picker.md).
 
 ## Objective

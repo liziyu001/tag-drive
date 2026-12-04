@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     ffi::OsString,
     fs,
     path::{Component, Path, PathBuf},
@@ -18,27 +19,44 @@ use crate::{
 pub(crate) const WINDOW: &str = "quick-tag";
 
 pub(crate) struct QuickTag {
-    path: Option<Result<PathBuf>>,
-    item: Mutex<Option<Item>>,
+    paths: Option<Result<Vec<PathBuf>>>,
+    items: Mutex<Vec<Item>>,
 }
 
 impl QuickTag {
-    pub(crate) fn new(path: Option<Result<PathBuf>>) -> Self {
+    pub(crate) fn new(paths: Option<Result<Vec<PathBuf>>>) -> Self {
         Self {
-            path,
-            item: Mutex::new(None),
+            paths,
+            items: Mutex::new(Vec::new()),
         }
     }
 }
 
-pub(crate) fn launch_target(mut args: impl Iterator<Item = OsString>) -> Option<Result<PathBuf>> {
-    if args.next().as_deref()? != "--quick-tag" {
-        return None;
+pub(crate) fn launch_target(
+    mut args: impl Iterator<Item = OsString>,
+) -> Option<Result<Vec<PathBuf>>> {
+    let mode = args.next()?;
+    if mode == "--quick-tag" {
+        return Some(match (args.next(), args.next()) {
+            (Some(path), None) if Path::new(&path).is_absolute() => Ok(vec![PathBuf::from(path)]),
+            _ => Err("Quick tagging requires one absolute file or folder path.".into()),
+        });
     }
-    Some(match (args.next(), args.next()) {
-        (Some(path), None) if Path::new(&path).is_absolute() => Ok(PathBuf::from(path)),
-        _ => Err("Quick tagging requires one absolute file or folder path.".into()),
-    })
+    #[cfg(windows)]
+    if mode == "--quick-tag-selection" {
+        return Some(read_selection(std::io::stdin().lock()));
+    }
+    None
+}
+
+#[cfg(windows)]
+fn read_selection(input: impl std::io::Read) -> Result<Vec<PathBuf>> {
+    use std::os::windows::ffi::OsStringExt;
+    let paths: Vec<Vec<u16>> = serde_json::from_reader(input).map_err(error)?;
+    Ok(paths
+        .into_iter()
+        .map(|path| PathBuf::from(OsString::from_wide(&path)))
+        .collect())
 }
 
 fn resolve_target(path: &Path) -> Result<Item> {
@@ -106,10 +124,6 @@ fn require_source_volume(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn save(catalog: &mut Catalog, item: &Item, tag: &str) -> Result<()> {
-    catalog.add_quick_tag(item, tag)
-}
-
 fn revalidate(item: &Item) -> Result<()> {
     let current = resolve_target(&item.path)?;
     if current.path != item.path
@@ -128,25 +142,43 @@ pub(crate) struct TargetDetails {
     tags: Vec<String>,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum SelectionDetails {
+    Single(TargetDetails),
+    Batch { count: usize },
+}
+
 #[tauri::command]
-pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<TargetDetails> {
+pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<SelectionDetails> {
     background(move || {
         let state = app.state::<QuickTag>();
-        let path = state.path.as_ref().ok_or("Quick tagging is not active.")?;
-        let path = path.as_ref().map_err(Clone::clone)?;
-        let item = resolve_target(path)?;
-        let details = TargetDetails {
-            name: item
-                .path
-                .file_name()
-                .unwrap_or(item.path.as_os_str())
-                .to_string_lossy()
-                .into_owned(),
-            path: display_path(&item.path),
-            tags: Catalog::existing_tags(&catalog_path(&app)?, &item)?,
+        let paths = state.paths.as_ref().ok_or("Quick tagging is not active.")?;
+        let paths = paths.as_ref().map_err(Clone::clone)?;
+        let mut seen = HashSet::new();
+        let mut items = Vec::new();
+        for path in paths {
+            let item =
+                resolve_target(path).map_err(|issue| format!("{}\n{issue}", display_path(path)))?;
+            if seen.insert(item.path.clone()) {
+                items.push(item);
+            }
+        }
+        let details = match items.as_slice() {
+            [] => return Err("Select at least one source item.".into()),
+            [item] => SelectionDetails::Single(TargetDetails {
+                name: item
+                    .path
+                    .file_name()
+                    .unwrap_or(item.path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned(),
+                path: display_path(&item.path),
+                tags: Catalog::existing_tags(&catalog_path(&app)?, item)?,
+            }),
+            _ => SelectionDetails::Batch { count: items.len() },
         };
-        let mut target = state.item.lock().map_err(error)?;
-        target.get_or_insert(item);
+        *state.items.lock().map_err(error)? = items;
         Ok(details)
     })
     .await
@@ -156,10 +188,14 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<TargetDetails> {
 pub(crate) async fn save_quick_tag(app: AppHandle, tag: String) -> Result<()> {
     background(move || {
         let state = app.state::<QuickTag>();
-        let target = state.item.lock().map_err(error)?;
-        let item = target.as_ref().ok_or("Choose a source item.")?;
-        revalidate(item)?;
-        save(&mut catalog(&app)?, item, &tag)
+        let items = state.items.lock().map_err(error)?;
+        if items.is_empty() {
+            return Err("Choose a source item.".into());
+        }
+        for item in items.iter() {
+            revalidate(item).map_err(|issue| format!("{}\n{issue}", display_path(&item.path)))?;
+        }
+        catalog(&app)?.add_quick_tag(&items, &tag)
     })
     .await
 }
@@ -175,7 +211,8 @@ pub(crate) fn dismiss_quick_tag(window: WebviewWindow) -> Result<()> {
 pub(crate) fn window_event(window: &Window, event: &WindowEvent) {
     if window.label() == WINDOW
         && let WindowEvent::CloseRequested { api, .. } = event
-        && let Err(std::sync::TryLockError::WouldBlock) = window.state::<QuickTag>().item.try_lock()
+        && let Err(std::sync::TryLockError::WouldBlock) =
+            window.state::<QuickTag>().items.try_lock()
     {
         api.prevent_close();
     }
@@ -186,13 +223,17 @@ mod tests {
     use super::*;
     use crate::{catalog::Scope, tag_search::TagQuery};
 
+    fn save(catalog: &mut Catalog, item: &Item, tag: &str) -> Result<()> {
+        catalog.add_quick_tag(std::slice::from_ref(item), tag)
+    }
+
     #[test]
     fn quick_tag_launch_accepts_one_native_path() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("日本語 珍藏.txt");
         assert_eq!(
             launch_target([OsString::from("--quick-tag"), path.clone().into()].into_iter()),
-            Some(Ok(path))
+            Some(Ok(vec![path]))
         );
         assert!(
             launch_target([OsString::from("--quick-tag")].into_iter())
@@ -222,6 +263,43 @@ mod tests {
         let matches = catalog.search(&scope, &query).unwrap();
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].1.path, item.path);
+    }
+
+    #[test]
+    fn quick_tag_batch_skips_duplicates_and_rolls_back_on_failure() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("映画.txt");
+        let folder = directory.path().join("資料");
+        fs::write(&file, "source").unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("child.txt"), "child").unwrap();
+        let scope = Scope::open(directory.path()).unwrap();
+        let mut catalog = Catalog::open(&directory.path().join("catalog.sqlite3")).unwrap();
+        let items = [
+            resolve_target(&file).unwrap(),
+            resolve_target(&folder).unwrap(),
+        ];
+        save(&mut catalog, &items[0], "珍藏").unwrap();
+        catalog.add_quick_tag(&items, "珍藏").unwrap();
+        assert_eq!(
+            catalog
+                .search(&scope, &TagQuery::parse("+珍藏").unwrap())
+                .unwrap()
+                .len(),
+            2
+        );
+        fs::remove_file(folder.join("child.txt")).unwrap();
+        fs::remove_dir(folder).unwrap();
+        // Confirm the unresolvable item rolls back the already-written first assignment.
+        if cfg!(windows) {
+            assert!(catalog.add_quick_tag(&items, "failed").is_err());
+            assert!(
+                catalog
+                    .search(&scope, &TagQuery::parse("+failed").unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+        }
     }
 
     #[test]

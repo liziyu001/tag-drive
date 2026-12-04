@@ -3,7 +3,9 @@
   import { onMount, tick } from 'svelte';
   import { protectComposition } from './input';
 
-  type Target = { name: string; path: string; tags: string[] };
+  type Target =
+    | { kind: 'single'; name: string; path: string; tags: string[] }
+    | { kind: 'batch'; count: number };
   let item = $state<Target | null>(null);
   let input = $state<HTMLInputElement>();
   let tag = $state('');
@@ -65,8 +67,12 @@
 <svelte:window onkeydown={onKeydown} />
 
 <main aria-labelledby="quick-tag-title">
-  <h1 id="quick-tag-title">Add a tag</h1>
-  {#if item}
+  <h1 id="quick-tag-title">
+    {item?.kind === 'batch'
+      ? `Add a tag to ${item.count.toLocaleString()} items`
+      : 'Add a tag'}
+  </h1>
+  {#if item?.kind === 'single'}
     <p class="item-name" title={item.name}>{item.name}</p>
     <p class="item-path muted" title={item.path}>{item.path}</p>
     {#if item.tags.length}
@@ -76,7 +82,7 @@
         {/each}
       </ul>
     {/if}
-  {:else if !issue}
+  {:else if !item && !issue}
     <p class="muted" role="status">Opening item…</p>
   {/if}
   <form onsubmit={submit}>
@@ -156,5 +162,9 @@
   .action-row {
     justify-content: flex-end;
     margin-top: 0.375rem;
+  }
+  .notice {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
 </style>

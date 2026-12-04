@@ -74,7 +74,9 @@ On Windows 10, run this from the Tag Drive repository in a regular PowerShell wi
 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-ExplorerQuickTag.ps1 -ExecutablePath .\src-tauri\target\debug\tag-drive.exe
 ```
 
-Right-click a single source file or folder and choose **Tag with Tag Drive…**. The small window shows that item's current tags in read-only chips. Enter a tag and press **Enter** to save, or **Esc** to cancel. The popup works with the main app closed and uses the same tag catalog. A folder gets the tag directly. Open the main workspace to apply a tag recursively.
+Select one or more source files or folders, right-click the selection, and choose **Tag with Tag Drive…**. For one item, the popup shows its existing tags as read-only chips. For a group, it shows the number of selected items and one tag field. Press **Enter** to apply the tag or **Esc** to cancel. Existing assignments are skipped. If any selected item fails validation or saving, the batch saves no assignments and the popup keeps your draft.
+
+The popup works with the main app closed and uses the same tag catalog. A selected folder gets the tag directly. Open the main workspace to apply a tag recursively. If quick tagging was already registered, run the registration command again with the updated executable to enable multi-selection.
 
 For a different build or after moving the executable, rerun the command with its new path. Remove the menu entry for your Windows account with this command.
 
