@@ -52,6 +52,22 @@ Pass a directory as the first argument to open directly on an archive, for examp
 
 `npm ci` also activates the Husky `commit-msg` hook. Commitlint checks Conventional Commits, such as `docs: explain the mount layout`.
 
+## Tag from File Explorer
+
+On Windows 10, run this from the Tag Drive repository in a regular PowerShell window after building the app. This registers the command for your Windows account using the existing executable.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-ExplorerQuickTag.ps1 -ExecutablePath .\src-tauri\target\debug\tag-drive.exe
+```
+
+Right-click a single source file or folder and choose **Tag with Tag Drive…**. The small window shows that item's current tags in read-only chips. Enter a tag and press **Enter** to save, or **Esc** to cancel. The popup works with the main app closed and uses the same tag catalog. A folder gets the tag directly. Open the main workspace to apply a tag recursively.
+
+For a different build or after moving the executable, rerun the command with its new path. Remove the menu entry for your Windows account with this command.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-ExplorerQuickTag.ps1 -Disable
+```
+
 ## Search tags
 
 Open an archive directory and enter a query under **Search tags**. Search includes tracked files and folders in that directory and its descendants. A blank query finds every tracked item in scope, including items with zero tags. Names match tags exactly, including letter case.
