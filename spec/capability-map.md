@@ -15,6 +15,8 @@ Build order — `tag-catalog` → `tag-search` → `mounted-drive` → `desktop-
 
 Follow-up proposal — [scoped tag autocomplete and graphical filtering](search-assistance-capability-map.md).
 
+Follow-up proposal — [archive item picker](SPEC-archive-item-picker.md).
+
 ## Approved technology stack
 
 | Area | Choice | Responsibility |
