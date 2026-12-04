@@ -14,8 +14,13 @@
 
   let {
     disabled,
+    onCatalogChange,
     busy = $bindable(false),
-  }: { disabled: boolean; busy?: boolean } = $props();
+  }: {
+    disabled: boolean;
+    onCatalogChange: () => void;
+    busy?: boolean;
+  } = $props();
   let selected = $state<Item | null>(null);
   let name = $state('');
   let message = $state('');
@@ -48,6 +53,7 @@
       selected = item;
       name = '';
       changed = true;
+      onCatalogChange();
     });
     await tick();
     if (changed) tagInput?.focus();
@@ -57,6 +63,7 @@
   async function editTag(tag: string, add: boolean) {
     await perform(async () => {
       selected = await invoke<Item>('edit_tag', { name: tag, add });
+      onCatalogChange();
       if (add) name = '';
       message = add ? 'Tag added.' : 'Tag removed.';
     });
@@ -71,6 +78,7 @@
         { name },
       );
       selected = result.selected;
+      onCatalogChange();
       name = '';
       message = `Tagged ${result.count.toLocaleString()} ${result.count === 1 ? 'item' : 'items'}.`;
     });

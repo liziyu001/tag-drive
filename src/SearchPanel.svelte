@@ -3,23 +3,29 @@
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick, type Snippet } from 'svelte';
   import { protectComposition } from './input';
+  import { createQueryDraft } from './queryDraft.svelte';
+  import type { ScopedTags, TagGroup } from './scopedTags.svelte';
   import SearchHistory, { type HistoryEntry } from './SearchHistory.svelte';
-  import TagFilterPreview from './TagFilterPreview.svelte';
+  import TagFilter from './TagFilter.svelte';
 
   let {
     disabled,
     itemPanel,
     mountUnavailable,
     onMountSearch,
+    scopedTags,
+    onCatalogChange,
     busy = $bindable(false),
   }: {
     disabled: boolean;
     itemPanel: Snippet;
     mountUnavailable: boolean;
     onMountSearch: (expression: string) => void;
+    scopedTags: ScopedTags;
+    onCatalogChange: () => void;
     busy?: boolean;
   } = $props();
-  let expression = $state('');
+  const draft = createQueryDraft();
   let count = $state<number | null>(null);
   let issue = $state('');
   let history = $state<HistoryEntry[]>([]);
@@ -45,22 +51,30 @@
   }
 
   function runSearch() {
+    if (draft.state.status === 'formatting' || draft.state.composing) return;
     return perform(async () => {
       count = null;
-      count = await invoke<number>('run_search', { expression, editId });
+      try {
+        count = await invoke<number>('run_search', {
+          expression: draft.state.text,
+          editId,
+        });
+      } finally {
+        onCatalogChange();
+      }
       editId = null;
       await refreshHistory();
     });
   }
 
   function runPast(entry: HistoryEntry) {
-    expression = entry.expression;
+    void draft.setText(entry.expression);
     editId = null;
     void runSearch();
   }
 
   function beginEdit(entry: HistoryEntry) {
-    expression = entry.expression;
+    void draft.setText(entry.expression);
     editId = entry.id;
     count = null;
     issue = '';
@@ -69,12 +83,26 @@
   }
 
   async function cancelEdit() {
-    expression = '';
+    void draft.setText('');
     editId = null;
     count = null;
     issue = '';
     await tick();
     queryInput?.focus();
+  }
+
+  function editText(expression: string) {
+    count = null;
+    issue = '';
+    void draft.setText(expression);
+  }
+
+  async function editGroup(group: TagGroup, name: string, add: boolean) {
+    if (disabled || busy || loading) return;
+    if (await draft.changeGroup(group, name, add)) {
+      count = null;
+      issue = '';
+    }
   }
 
   async function deletePast(entry: HistoryEntry) {
@@ -97,6 +125,7 @@
         loading = false;
       }
     })();
+    return draft.invalidate;
   });
 </script>
 
@@ -132,18 +161,21 @@
           class="app-input query"
           placeholder="+film -duplicate"
           bind:this={queryInput}
-          bind:value={expression}
+          value={draft.state.text}
           onkeydown={protectComposition}
-          oninput={() => {
-            count = null;
-            issue = '';
-          }}
+          oninput={(event) => editText(event.currentTarget.value)}
+          oncompositionstart={draft.startComposition}
+          oncompositionend={(event) =>
+            void draft.endComposition(event.currentTarget.value)}
           disabled={disabled || busy || loading}
         />
         <button
           type="submit"
           class="btn app-button primary"
-          disabled={disabled || busy || loading}
+          disabled={disabled ||
+            busy ||
+            loading ||
+            draft.state.status === 'formatting'}
         >
           <Search size={18} aria-hidden="true" /> Search
         </button>
@@ -167,9 +199,29 @@
         {count === 1 ? 'match' : 'matches'}.{/if}
     </p>
     {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
-    {#if import.meta.env.DEV || import.meta.env.VITE_TAG_FILTER_PREVIEW === '1'}
-      <TagFilterPreview />
-    {/if}
+    <details class="query-builder">
+      <summary>Build query</summary>
+      {#if draft.state.status === 'invalid'}
+        <p class="notice">
+          Finish or correct the query to edit it with the picker. The groups
+          show the last valid query.
+        </p>
+      {/if}
+      <TagFilter
+        groups={draft.state.groups}
+        {...scopedTags}
+        disabled={disabled ||
+          busy ||
+          loading ||
+          draft.state.status !== 'ready' ||
+          draft.state.composing}
+        onChange={editGroup}
+        onRetry={onCatalogChange}
+      />
+      {#if draft.state.issue}<p class="notice error" role="alert">
+          {draft.state.issue}
+        </p>{/if}
+    </details>
   </section>
   {@render itemPanel()}
   <SearchHistory
@@ -212,6 +264,15 @@
   details p {
     margin-top: 0.5rem;
     color: var(--app-muted);
+  }
+
+  .query-builder {
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--app-border);
+  }
+
+  .query-builder[open] summary {
+    margin-bottom: 0.75rem;
   }
 
   code,

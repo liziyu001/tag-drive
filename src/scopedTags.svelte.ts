@@ -3,10 +3,15 @@ import { invoke } from '@tauri-apps/api/core';
 export type ScopedTag = { name: string; count: number; literal: string };
 export type TagGroup = 'all' | 'any' | 'none';
 export type QueryGroups = Record<TagGroup, string[]>;
+export type ScopedTags = {
+  entries: ScopedTag[];
+  loading: boolean;
+  issue: string;
+};
 
 export function createScopedTags() {
-  const state = $state({
-    entries: [] as ScopedTag[],
+  const state = $state<ScopedTags>({
+    entries: [],
     loading: true,
     issue: '',
   });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
+  import { tick } from 'svelte';
   import { protectComposition } from './input';
   import type { QueryGroups, ScopedTag, TagGroup } from './scopedTags.svelte';
 
@@ -17,7 +18,11 @@
     loading: boolean;
     issue: string;
     disabled?: boolean;
-    onChange: (group: TagGroup, name: string, add: boolean) => void;
+    onChange: (
+      group: TagGroup,
+      name: string,
+      add: boolean,
+    ) => void | Promise<void>;
     onRetry: () => void;
   } = $props();
 
@@ -28,11 +33,32 @@
   ] as const;
   let operator = $state<TagGroup>('all');
   let filter = $state('');
+  let filterInput = $state<HTMLInputElement>();
+  let groupPicker = $state<HTMLFieldSetElement>();
   const matches = $derived(
     entries.filter(({ name }) =>
       name.toLowerCase().includes(filter.trim().toLowerCase()),
     ),
   );
+
+  async function change(
+    group: TagGroup,
+    name: string,
+    add: boolean,
+    button: HTMLButtonElement,
+  ) {
+    await onChange(group, name, add);
+    await tick();
+    if (
+      document.activeElement === button ||
+      document.activeElement === document.body
+    ) {
+      const target =
+        filterInput ??
+        groupPicker?.querySelector<HTMLInputElement>('input:checked');
+      target?.focus({ preventScroll: true });
+    }
+  }
 </script>
 
 <div class="tag-filter">
@@ -48,7 +74,8 @@
                 type="button"
                 {disabled}
                 aria-label={`Remove ${name} from ${label}`}
-                onclick={() => onChange(id, name, false)}
+                onclick={(event) =>
+                  change(id, name, false, event.currentTarget)}
               >
                 <X size={16} aria-hidden="true" />
               </button>
@@ -59,7 +86,7 @@
     {/if}
   {/each}
 
-  <fieldset class="operators" {disabled}>
+  <fieldset class="operators" bind:this={groupPicker} {disabled}>
     <legend>Add tags to</legend>
     <div class="action-row">
       {#each operators as { id, label, symbol } (id)}
@@ -94,6 +121,7 @@
       id="filter-tags"
       type="search"
       class="app-input"
+      bind:this={filterInput}
       bind:value={filter}
       onkeydown={protectComposition}
       {disabled}
@@ -108,7 +136,8 @@
               type="button"
               class="btn app-button ghost"
               disabled={disabled || groups[operator].includes(name)}
-              onclick={() => onChange(operator, name, true)}
+              onclick={(event) =>
+                change(operator, name, true, event.currentTarget)}
             >
               <span>{name}</span>
               <span

@@ -237,6 +237,11 @@ fn format_tag_query(groups: tag_search::TagQuery) -> String {
 }
 
 #[tauri::command]
+fn parse_tag_query(expression: &str) -> Result<tag_search::TagQuery> {
+    tag_search::TagQuery::parse(expression)
+}
+
+#[tauri::command]
 async fn get_search_history(app: AppHandle) -> Result<Vec<HistoryEntry>> {
     background(move || catalog(&app)?.search_history()).await
 }
@@ -262,6 +267,7 @@ pub fn run() {
             run_search,
             get_scoped_tags,
             format_tag_query,
+            parse_tag_query,
             get_search_history,
             remove_search,
             #[cfg(windows)]

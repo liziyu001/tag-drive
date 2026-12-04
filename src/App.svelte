@@ -6,6 +6,7 @@
   import MountStrip, { type MountInfo } from './MountStrip.svelte';
   import SelectedItem from './SelectedItem.svelte';
   import SearchPanel from './SearchPanel.svelte';
+  import { createScopedTags } from './scopedTags.svelte';
   import './app.css';
 
   type OpenDirectory = {
@@ -13,6 +14,7 @@
     scan: { folders: number; files: number; unreadable: number };
   };
   const desktop = isTauri();
+  const tags = createScopedTags();
   let directory = $state<OpenDirectory | null>(null);
   let busy = $state(false);
   let itemBusy = $state(false);
@@ -45,6 +47,7 @@
       });
       if (!opened) return;
       directory = opened;
+      void tags.refresh();
       openedDirectory = true;
     });
     if (startup) return;
@@ -87,7 +90,11 @@
     return manageMount(
       'Mounting search…',
       async () => {
-        mounted = await invoke<MountInfo>('start_mount', { expression });
+        try {
+          mounted = await invoke<MountInfo>('start_mount', { expression });
+        } finally {
+          void tags.refresh();
+        }
       },
       'open-mount',
     );
@@ -118,6 +125,7 @@
     if (!desktop) return;
     void refreshMount();
     void openDirectory(true);
+    return tags.invalidate;
   });
 </script>
 
@@ -177,6 +185,8 @@
   {:else if directory}
     {#key directory}
       <SearchPanel
+        scopedTags={tags.state}
+        onCatalogChange={tags.refresh}
         disabled={busy || itemBusy || !!mountPending}
         bind:busy={searchBusy}
         mountUnavailable={!mountReady || mounted !== null}
@@ -184,6 +194,7 @@
       >
         {#snippet itemPanel()}
           <SelectedItem
+            onCatalogChange={tags.refresh}
             disabled={busy || searchBusy || !!mountPending}
             bind:busy={itemBusy}
           />

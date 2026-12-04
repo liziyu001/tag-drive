@@ -1,10 +1,10 @@
 use std::{iter::Peekable, str::Chars};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::catalog::Result;
 
-#[derive(Default, Deserialize)]
+#[derive(Default, Deserialize, Serialize)]
 pub struct TagQuery {
     pub all: Vec<String>,
     pub any: Vec<String>,
