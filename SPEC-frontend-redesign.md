@@ -1,6 +1,6 @@
 # Spec Delta: Tag Drive frontend redesign — V1
 
-Status: approved for planning
+Status: implemented
 
 Baseline: [Tag Drive capability map](spec/capability-map.md#confirmed-behavior) and [Windows archive smoke test](tasks/windows-smoke.md).
 
@@ -44,7 +44,7 @@ Use one accent, restrained borders, modest 6–8 px corner radii, and flat surfa
 
 ## Stack and boundaries
 
-Keep Svelte 5, TypeScript, Vite, and Tauri 2. Use **Skeleton UI with Tailwind CSS 4** as the proposed component layer. Its theme system, buttons, chips, menus, and alerts cover most of this screen. The workspace layout and interaction with Tauri stay in the app's Svelte components. The existing Vite and Svelte versions meet Skeleton's documented minimums. [Skeleton for Vite and Svelte](https://www.skeleton.dev/docs/svelte/get-started/installation/vite-svelte) · [Skeleton fundamentals](https://www.skeleton.dev/docs/svelte/get-started/fundamentals)
+The frontend uses **Skeleton UI 5 with Tailwind CSS 4** alongside Svelte 5, TypeScript, Vite, and Tauri 2. Skeleton supplies the base theme, controls, and keyboard-accessible history menu. Tag Drive's Svelte components own workspace layout, theme overrides, and Tauri calls. [Skeleton for Vite and Svelte](https://www.skeleton.dev/docs/svelte/get-started/installation/vite-svelte) · [Skeleton fundamentals](https://www.skeleton.dev/docs/svelte/get-started/fundamentals)
 
 I considered shadcn-svelte. Its Vite workflow adds component source to the project. I prefer Skeleton here because its packaged components and theme tokens can supply a consistent look with less local component styling. Verify actual dependency resolution and rendering against the installed Windows WebView2 during the first review build. Tailwind 4 depends on modern browser features. If the integration would narrow existing Windows support, keep the approved design and use compatible CSS with Svelte primitives. [shadcn-svelte for Vite](https://shadcn-svelte.com/docs/installation/vite) · [Tailwind browser compatibility](https://tailwindcss.com/docs/compatibility)
 
@@ -70,4 +70,4 @@ The frontend lives under `src/`. Use `npm.cmd run dev` to review visual states, 
 2. **Working desktop.** Review the complete archive, tagging, search-history, and mount flows in the Windows app, including empty, loading, and error states.
 3. **Windows acceptance.** Walk the parity checklist and replay the Explorer and media smoke test. Finish when the redesign passes the same workflow as the current app.
 
-The [implementation plan](tasks/plan.md#frontend-redesign) and [checklist](tasks/todo.md#frontend-redesign) cover the approved appearance.
+The [implementation plan](tasks/plan.md#frontend-redesign) and [completed checklist](tasks/todo.md#frontend-redesign) cover the approved appearance. See the [Windows verification results](tasks/windows-smoke.md#verification-result).

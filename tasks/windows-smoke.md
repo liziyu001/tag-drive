@@ -55,8 +55,8 @@ $before = Get-ArchiveManifest
 ## Tag, search, and mount
 
 1. In Tag Drive, select the `日本映画` folder and give it the tag `珍藏`. Use **Add tag**. Select the two `電影 Film.mp4` files individually and give each the same tag. Give the copy in `cut B` a second tag, `除外`. Leave the extras file untagged.
-2. Search for `+珍藏 -除外` and expect **2 matches**. Choose **Edit** on that history entry and change it to `+珍藏`. Search to save the edit, then choose **Run** on the edited entry. Both runs should report **3 matches**.
-3. Mount the edited entry and choose **Open in Explorer**. In the drive root, open `日本映画`. It should contain `電影 Film.mp4` and `電影 Film (2).mp4` directly. The `素材`, `cut A`, and `cut B` levels are skipped.
+2. Search for `+珍藏 -除外` and expect **2 matches**. Open that row's **Actions** menu (…) and choose **Edit**, then change the query to `+珍藏`. Search to save the edit, then choose **Run** on the edited entry. Both runs should report **3 matches**.
+3. Mount the edited entry and choose **Open in Explorer** in the mounted-drive strip. In the drive root, open `日本映画`. It should contain `電影 Film.mp4` and `電影 Film (2).mp4` directly. The `素材`, `cut A`, and `cut B` levels are skipped.
 4. Try creating a file on the mounted drive. Windows should reject it. Select the extras file in Tag Drive and add `珍藏`. The mounted folder should still contain two files. Run `Compare-Object $before (Get-ArchiveManifest)` in PowerShell and expect no output.
 
 ## Play and seek
@@ -88,6 +88,15 @@ Compare-Object ($expected | Sort-Object) (Get-ArchiveManifest)
 
 Both manifest comparisons should produce no output. The archive path printed by `$archive` can then be removed.
 
+## Frontend checks
+
+- Check the split workspace at 1040 × 700 and the stacked workspace at 800 × 600. At 125% scaling, use a long mixed-language path and confirm the actions and path text remain reachable without horizontal scrolling.
+- Check light, dark, and Windows contrast appearances. Tab to a history row's **Actions** button, open it with **Down Arrow**, and confirm **Escape** returns focus to the button. Choose **Edit** with the keyboard and confirm the query field receives focus.
+- Test Japanese and Chinese composition in **Tag name** and **Tag query**. Finish composing a phrase, verify the current action has not run, then submit it. Cancel a native picker while an item is selected and confirm its tags remain visible.
+- With a search mounted, open a different archive directory. Verify the strip still shows the source and query for the active mount. Unmount before mounting a query in the new directory.
+
 ## Verification result
 
 On 2026-12-04, the Windows debug build passed this fixture with Explorer, WinFsp, and FFplay. The player clock advanced during playback, jumped forward to about 25 seconds and back to about 11 seconds, and continued after both seeks. The mounted write failed, both manifest comparisons passed, and normal exit released the drive letter.
+
+The redesigned frontend passed the same workflow. Additional checks covered picker cancellation, tag removal, recursive apply, fingerprinting, keyboard history controls, accessible names, and Japanese and Chinese composition through the Windows WebView. The test changed archive scope while a drive was mounted, verified the original scope stayed visible, then remounted in the new scope. WebView emulation exercised 1040 × 700, 800 × 600, and the smaller viewport at 125% scaling, with light, dark, and forced-colors rendering.

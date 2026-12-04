@@ -5,9 +5,9 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 ## Use Tag Drive
 
 1. Choose **Open directory** and select your archive. The session covers that folder and its descendants.
-2. Select a file or folder and choose **Add tag**. Use **Recursive apply** to tag a folder and everything currently inside it. Files added later start with their own tags.
-3. Run a tag query. Find it again under **Search history** and choose **Mount**, then **Open in Explorer**. Open media directly from the drive with your usual player.
-4. Choose **Unmount** when finished. To see changes to tags or layout, mount the query again. Normal app exit releases the drive letter.
+2. In **Selected item**, select a file or folder and choose **Add tag**. Use **Recursive apply** to tag a folder and its current contents. Tag later additions separately.
+3. Run a tag query and choose **Mount** on its history row. In the mounted-drive strip above the workspace, choose **Open in Explorer**. Open media directly from the drive with your usual player.
+4. Choose **Unmount** in the strip when finished. Mount the query again to see changes to tags or layout. Normal app exit releases the drive letter.
 
 The mounted drive keeps matching folders and skips intermediate folders that fail the query. Each match appears under its nearest matching folder, or at the drive root. Colliding names get numeric suffixes in the mount. File reads go to the originals, so availability still depends on the source archive.
 
@@ -66,7 +66,7 @@ Open an archive directory and enter a query under **Search tags**. Search includ
 
 Use spaces or commas between terms. Quote names containing spaces, commas, or query symbols at the start. Inside double quotes, use `\"` for a literal quote and `\\` for a literal backslash. All `|` terms share one any-of group.
 
-**Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Choose **Edit**, change the expression, and press **Search** to save it. **Delete** removes only the history entry.
+**Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Open the row's **Actions** menu (…) and choose **Edit**, change the expression, and press **Search** to save it. **Delete** in that menu removes the history entry.
 
 **Mount** reevaluates the history entry in the currently opened directory. You can keep one search mounted at a time.
 
