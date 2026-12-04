@@ -3,6 +3,7 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
   import { onMount, tick } from 'svelte';
+  import ArchiveTree from './ArchiveTree.svelte';
   import MountStrip, { type MountInfo } from './MountStrip.svelte';
   import SelectedItem from './SelectedItem.svelte';
   import SearchPanel from './SearchPanel.svelte';
@@ -11,6 +12,7 @@
 
   type OpenDirectory = {
     path: string;
+    scope_id: number;
     scan: { folders: number; files: number; unreadable: number };
   };
   const desktop = isTauri();
@@ -20,6 +22,7 @@
   let itemBusy = $state(false);
   let searchBusy = $state(false);
   let issue = $state('');
+  let previewPath = $state<string | undefined>();
   let mounted = $state<MountInfo | null>(null);
   let mountReady = $state(false);
   let mountPending = $state('');
@@ -47,6 +50,7 @@
       });
       if (!opened) return;
       directory = opened;
+      previewPath = undefined;
       void tags.refresh();
       openedDirectory = true;
     });
@@ -193,11 +197,26 @@
         onMountSearch={startMount}
       >
         {#snippet itemPanel()}
-          <SelectedItem
-            onCatalogChange={tags.refresh}
-            disabled={busy || searchBusy || !!mountPending}
-            bind:busy={itemBusy}
-          />
+          {#if import.meta.env.DEV || import.meta.env.VITE_ARCHIVE_TREE_PREVIEW === '1'}
+            <section class="panel" style:grid-area="item">
+              <h2>Archive tree preview</h2>
+              <ArchiveTree
+                root={directory?.path ?? ''}
+                scopeId={directory?.scope_id ?? 0}
+                selectedPath={previewPath}
+                disabled={false}
+                onSelect={(path) => {
+                  previewPath = path;
+                }}
+              />
+            </section>
+          {:else}
+            <SelectedItem
+              onCatalogChange={tags.refresh}
+              disabled={busy || searchBusy || !!mountPending}
+              bind:busy={itemBusy}
+            />
+          {/if}
         {/snippet}
       </SearchPanel>
     {/key}
