@@ -1,8 +1,10 @@
 use std::{iter::Peekable, str::Chars};
 
+use serde::Deserialize;
+
 use crate::catalog::Result;
 
-#[derive(Default)]
+#[derive(Default, Deserialize)]
 pub struct TagQuery {
     pub all: Vec<String>,
     pub any: Vec<String>,
@@ -10,6 +12,17 @@ pub struct TagQuery {
 }
 
 impl TagQuery {
+    pub fn expression(&self) -> String {
+        [('+', &self.all), ('|', &self.any), ('-', &self.none)]
+            .into_iter()
+            .flat_map(|(operator, tags)| {
+                tags.iter()
+                    .map(move |tag| format!("{operator}{}", tag_literal(tag)))
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     pub fn parse(expression: &str) -> Result<Self> {
         let mut input = expression.trim().chars().peekable();
         let mut query = Self::default();
@@ -45,6 +58,19 @@ impl TagQuery {
         }
 
         Ok(query)
+    }
+}
+
+pub(crate) fn tag_literal(name: &str) -> String {
+    if name.starts_with(['+', '-', '|'])
+        || name
+            .chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, ',' | '|' | '"' | '\\'))
+    {
+        let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+        format!("\"{escaped}\"")
+    } else {
+        name.to_owned()
     }
 }
 
@@ -92,6 +118,23 @@ mod tests {
     use std::fs;
 
     use super::TagQuery;
+
+    #[test]
+    fn tag_search_formats_graphical_groups_losslessly() {
+        for expression in [
+            r#"+film |rare |"修復 版" -duplicate"#,
+            r#"+rare |rare |restored -"cut, \"B\"" +"\\archive" "-alt" "|tag""#,
+            r#"+a -a, |"日本語", +"𠮷 珍藏""#,
+            "",
+        ] {
+            let query = TagQuery::parse(expression).unwrap();
+            let decoded = TagQuery::parse(&query.expression()).unwrap();
+            assert_eq!(decoded.all, query.all);
+            assert_eq!(decoded.any, query.any);
+            assert_eq!(decoded.none, query.none);
+        }
+        assert_eq!(TagQuery::default().expression(), "");
+    }
 
     #[test]
     fn tag_search_parses_groups_and_quoted_names() {

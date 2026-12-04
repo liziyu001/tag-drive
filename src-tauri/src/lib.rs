@@ -11,7 +11,7 @@ use std::{
     sync::Mutex,
 };
 
-use catalog::{Catalog, HistoryEntry, Item, Result, Scan, Scope, error};
+use catalog::{Catalog, HistoryEntry, Item, Result, Scan, Scope, ScopedTag, error};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -217,6 +217,26 @@ async fn run_search(app: AppHandle, expression: String, edit_id: Option<i64>) ->
 }
 
 #[tauri::command]
+async fn get_scoped_tags(app: AppHandle) -> Result<Vec<ScopedTag>> {
+    background(move || {
+        let scope = app
+            .state::<Mutex<Session>>()
+            .lock()
+            .map_err(error)?
+            .scope
+            .clone()
+            .ok_or("Open an archive directory first.")?;
+        catalog(&app)?.scoped_tag_list(&scope)
+    })
+    .await
+}
+
+#[tauri::command]
+fn format_tag_query(groups: tag_search::TagQuery) -> String {
+    groups.expression()
+}
+
+#[tauri::command]
 async fn get_search_history(app: AppHandle) -> Result<Vec<HistoryEntry>> {
     background(move || catalog(&app)?.search_history()).await
 }
@@ -240,6 +260,8 @@ pub fn run() {
             recursive_apply,
             save_recovery_fingerprint,
             run_search,
+            get_scoped_tags,
+            format_tag_query,
             get_search_history,
             remove_search,
             #[cfg(windows)]

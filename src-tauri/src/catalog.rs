@@ -8,9 +8,19 @@ mod reconcile;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
-use crate::tag_search::TagQuery;
+use crate::tag_search::{TagQuery, tag_literal};
 
 pub type Result<T> = std::result::Result<T, String>;
+
+const SEARCHABLE_SCOPE: &str = "(i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
+    AND i.id NOT IN (SELECT id FROM unavailable_items)";
+
+#[derive(Serialize)]
+pub struct ScopedTag {
+    pub name: String,
+    pub count: i64,
+    pub literal: String,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Scope(PathBuf);
@@ -209,15 +219,41 @@ impl Catalog {
         Ok(tags)
     }
 
+    pub fn scoped_tag_list(&mut self, scope: &Scope) -> Result<Vec<ScopedTag>> {
+        self.reconcile(scope)?;
+        let mut statement = self
+            .0
+            .prepare(&format!(
+                "SELECT t.name, COUNT(*)
+             FROM items i
+             JOIN item_tags a ON a.item_id = i.id
+             JOIN tags t ON t.id = a.tag_id
+             WHERE {SEARCHABLE_SCOPE}
+             GROUP BY t.id ORDER BY t.name"
+            ))
+            .map_err(error)?;
+        statement
+            .query_map(scope.bounds(), |row| {
+                let name: String = row.get(0)?;
+                Ok(ScopedTag {
+                    literal: tag_literal(&name),
+                    name,
+                    count: row.get(1)?,
+                })
+            })
+            .map_err(error)?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(error)
+    }
+
     pub fn search(&self, scope: &Scope, query: &TagQuery) -> Result<Vec<(i64, Item)>> {
         let [root, prefix, limit] = scope.bounds();
 
         let mut statement = self
             .0
-            .prepare(
+            .prepare(&format!(
                 "SELECT i.id, i.path, i.is_folder, i.identity FROM items i
-             WHERE (i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
-               AND i.id NOT IN (SELECT id FROM unavailable_items)
+             WHERE {SEARCHABLE_SCOPE}
                AND NOT EXISTS (
                  SELECT 1 FROM json_each(?4) required
                  WHERE NOT EXISTS (
@@ -236,7 +272,7 @@ impl Catalog {
                  WHERE a.item_id = i.id
                )
              ORDER BY i.path",
-            )
+            ))
             .map_err(error)?;
 
         let parameters = params![

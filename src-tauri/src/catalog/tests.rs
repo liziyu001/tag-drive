@@ -2,6 +2,57 @@ use std::fs;
 
 use super::{Catalog, Scope};
 
+#[test]
+fn scoped_tag_list_counts_direct_assignments_in_the_open_tree() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    let folder = root.join("日本映画");
+    let sibling = root.join("日本映画-old");
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir(&sibling).unwrap();
+    let film = folder.join("珍藏.mkv");
+    fs::write(&film, b"fixture").unwrap();
+    let outer = Scope::open(&root).unwrap();
+    let inner = Scope::open(&folder).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+
+    for (path, name) in [
+        (&root, "parent"),
+        (&sibling, "sibling"),
+        (&folder, "珍藏"),
+        (&film, "珍藏"),
+        (&film, "Rare"),
+        (&film, "rare"),
+    ] {
+        catalog
+            .edit_tag(&outer.item(path).unwrap(), name, true)
+            .unwrap();
+    }
+
+    let list = |catalog: &mut Catalog| {
+        catalog
+            .scoped_tag_list(&inner)
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.name, entry.count))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        list(&mut catalog),
+        [("Rare".into(), 1), ("rare".into(), 1), ("珍藏".into(), 2)]
+    );
+    catalog
+        .edit_tag(&inner.item(&film).unwrap(), "rare", false)
+        .unwrap();
+    assert_eq!(list(&mut catalog), [("Rare".into(), 1), ("珍藏".into(), 2)]);
+
+    let disconnected = root.join("disconnected");
+    fs::rename(&folder, &disconnected).unwrap();
+    assert!(list(&mut catalog).is_empty());
+    fs::rename(&disconnected, &folder).unwrap();
+    assert_eq!(list(&mut catalog), [("Rare".into(), 1), ("珍藏".into(), 2)]);
+}
+
 #[cfg(windows)]
 #[test]
 fn identity_recovery_follows_a_moved_folder_and_its_files_past_replacements() {
