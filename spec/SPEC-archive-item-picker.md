@@ -1,6 +1,6 @@
 # Spec Delta: Archive item picker — V1
 
-Status: proposed
+Status: approved for planning
 
 Baseline [desktop tagging workflow](SPEC-frontend-redesign.md#acceptance-checks) and [archive scope and tagging rules](capability-map.md#confirmed-behavior).
 
@@ -40,3 +40,5 @@ This is a single-item picker. Bulk selection, thumbnails, file previews, and sou
 | Tagging parity | Select the opened folder, a nested folder, and a file via the supported routes. Confirm that direct tagging, recursive apply, and saving a file fingerprint retain their current behavior. |
 
 Use Rust tests for direct-child enumeration, scope validation, stale paths, and paths through reparse points. Check expansion, focus, reveal, and the 10,000-entry fixture in the Windows desktop app. Run `cargo test --manifest-path src-tauri/Cargo.toml --locked`, `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd run format:check`, and `npm.cmd run tauri build -- --debug --no-bundle`.
+
+See the [implementation plan](../tasks/plan.md#archive-item-picker) and [checklist](../tasks/todo.md#archive-item-picker).

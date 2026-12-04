@@ -269,3 +269,67 @@ Follow the [approved design](../spec/search-assistance-capability-map.md#approve
 ### Checkpoint 3 — Autocomplete
 
 - [x] Review the combined search in the Windows build. Confirm that suggestions work with the already verified linkage and that accepting a suggestion never starts a search.
+
+## Archive item picker
+
+Follow the [archive item picker spec](../spec/SPEC-archive-item-picker.md) and the [implementation plan](plan.md#archive-item-picker).
+
+### 28. List direct children of a scoped directory
+
+- [ ] **Deliverable** — Add a Tauri read command for the opened archive root or one of its directories.
+- [ ] **Acceptance** — Return regular files and folders with intact names and stable directory-first ordering. Skip links and junctions, reject out-of-scope paths and paths through reparse points, and distinguish an empty directory from a failed read. Listing leaves catalog records untouched.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib archive_picker --locked`. Cover direct children, deep descendants, mixed-language names, missing paths, sibling directories, and junctions.
+
+**Depends on** the existing scope and Tauri session. **Medium** — the archive listing module, its Rust tests, and `src-tauri/src/lib.rs`.
+
+### 29. Prove the bounded, expandable tree
+
+- [ ] **Deliverable** — Connect the scoped listing to an isolated tree preview in the right pane. Evaluate the tree and scrolling components with a 10,000-photo folder.
+- [ ] **Acceptance** — Expand and collapse folders on demand. Navigate with arrow keys and reach the last row without losing focus or rendering more than 200 tree rows at once. Keep the tree inside its scroll area in both layouts.
+- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Count rendered rows at the start, middle, and end of the large branch. Confirm that expanding one branch requests only its immediate children.
+
+**Depends on** Task 28. **Medium** — the tree, its preview and styles, and package files if a virtualizer is needed.
+
+### Checkpoint 1 — Scoped tree
+
+- [ ] Review the large-folder preview. Verify that expand, collapse, scroll, and keyboard focus meet the spec before connecting the picker to tagging.
+
+### 30. Route item selection through one backend operation
+
+- [ ] **Deliverable** — Share the existing selection operation across tree rows, absolute or archive-relative paths, and native Browse.
+- [ ] **Acceptance** — Revalidate the path, scope, and identity before committing a selection. Return canonical item information and its tags. Cancellation, invalid paths, and an older request leave the committed item usable.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib archive_picker --locked`. Cover the archive root, nested files and folders, path validation, and a scope or selection change before commit.
+
+**Depends on** Task 28 and checkpoint 1. **Medium** — `src-tauri/src/lib.rs`, the picker module and tests, and shared scope validation.
+
+### 31. Synchronize the tree, path field, and Browse
+
+- [ ] **Deliverable** — Replace the standalone picker buttons with the tree, path field, and native Browse control in **Selected item**.
+- [ ] **Acceptance** — Row clicks and Enter commit an item and fill the path field. A valid pasted path or Browse result expands its ancestors, scrolls its row into view, and loads its tags. Collapsing an ancestor preserves the selected item.
+- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Select the same deeply nested mixed-language file through all three routes. Repeat with a folder.
+
+**Depends on** Tasks 29 and 30. **Medium** — `src/SelectedItem.svelte`, the tree component, the path bar, and picker state.
+
+### 32. Handle picker errors and archive changes
+
+- [ ] **Deliverable** — Preserve the current item on recoverable selection errors and reset tree state when the opened archive changes.
+- [ ] **Acceptance** — Show branch loading, empty, and failure states separately. Keep an invalid path available to edit and preserve the last valid item on Browse cancellation. Ignore late listings or selections from a previous scope.
+- [ ] **Verify** — Run `npm.cmd run check` and `npm.cmd run tauri dev`. Test invalid paths, a stale row, Browse cancellation, and an archive switch while a branch is loading.
+
+**Depends on** Task 31. **Medium** — `src/App.svelte`, `src/SelectedItem.svelte`, and picker state.
+
+### Checkpoint 2 — Shared selection
+
+- [ ] Review the integrated picker. Verify selection in both directions and confirm that direct tags, recursive apply, and file fingerprints act on the committed selection after a collapse, canceled Browse, or failed path entry.
+
+### 33. Verify archive picker parity on Windows
+
+- [ ] **Deliverable** — Exercise the finished picker in the built app and document the selection shortcuts and repeatable large-folder fixture.
+- [ ] **Acceptance** — Pass the spec's wide and stacked layout checks, the 10,000-photo row limit, and the existing tagging, search, and mount workflows.
+- [ ] **Verify** — Run the [checkpoint commands](plan.md#verification-commands) and the [Windows archive smoke test](windows-smoke.md). Record the rendered row count and confirm that selecting the final photo by path brings its row into view.
+
+**Depends on** checkpoint 2. **Small** — `README.md` and `tasks/windows-smoke.md`.
+
+### Checkpoint 3 — Windows parity
+
+- [ ] Review the completed Windows checks before marking the picker implemented.

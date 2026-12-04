@@ -79,3 +79,20 @@ Keep the catalog and parser as the authorities for item eligibility and query se
 | An older tag list or parse response overwrites current state  | Check the scope and request revision before applying results. Test stale scope and draft responses separately.                                         |
 | A partial input or graphical edit changes the query's meaning | Preserve raw text while typing and while it is invalid. Verify literal quoting, tags in multiple groups, and an empty query before linking the picker. |
 | Autocomplete intercepts Search or IME keys                    | Verify keyboard behavior with linkage alone first. Add suggestions as a distinct later slice and test that accepting one never submits the form.       |
+
+## Archive item picker
+
+Source specification [archive item picker](../spec/SPEC-archive-item-picker.md). See the [implementation checklist](todo.md#archive-item-picker).
+
+1. **Scoped tree, Tasks 28–29.** Expose direct-child listings under the active archive, then verify expansion, collapse, and keyboard navigation with 10,000 files in one folder. Evaluate the existing Skeleton Tree View with a bounded row renderer. Try TanStack Virtual if a separate virtual scrolling layer is needed. Choose the approach that passes the row count, focus, and reveal checks.
+2. **Shared selection, Tasks 30–32.** Route tree rows, typed paths, and native Browse through the same Rust selection operation used by tagging. Wire the right pane to the validated selection and reveal its row. Verify cancellation, stale results, and archive changes before the Windows parity run.
+3. **Windows parity, Task 33.** Verify the combined picker in the built app in both layouts. Run the archive smoke workflow and record the 10,000-file results.
+
+The Rust session owns the active scope and committed selection. Validate paths before enumeration or selection, including path components that pass through a junction or symbolic link. Keep uncommitted path text, expanded branches, row focus, and scroll position in Svelte. Use the validated path to reveal a row and keep the tag panel tied to the committed item. Send the existing catalog-change notification after successful selection and tag edits so scoped search suggestions keep their current behavior.
+
+| Risk                                                               | Mitigation                                                                                                                                                  |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Expanding a large folder renders too many rows or hides controls   | Bound the tree viewport and rendered rows. Put a 10,000-file directory in the first checkpoint and exercise its first and last rows.                        |
+| A virtual row disappears while it owns keyboard focus              | Verify the tree's focus model and accessible row positions under scrolling. Ensure the focused row can be reached and revealed before moving focus to it.   |
+| A stale selection changes which item receives the next tag edit    | Guard both the backend commit and the displayed result against newer selection requests or archive changes. Keep tag operations tied to the validated item. |
+| A branch listing contains an item that moved or became unavailable | Validate again at selection time. Preserve the committed item and report a recoverable error near the action.                                               |
