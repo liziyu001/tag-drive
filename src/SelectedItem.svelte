@@ -20,7 +20,7 @@
   let name = $state('');
   let message = $state('');
   let issue = $state('');
-  let tagInput: HTMLInputElement;
+  let tagInput = $state<HTMLInputElement>();
   const unavailable = $derived(disabled || busy);
   const selectedName = $derived(
     selected?.path.split(/[\\/]/).filter(Boolean).at(-1),
@@ -203,6 +203,7 @@
 
 <style>
   .item-panel {
+    grid-area: item;
     display: grid;
     gap: 1rem;
   }

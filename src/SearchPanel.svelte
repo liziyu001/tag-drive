@@ -1,21 +1,27 @@
 <script lang="ts">
+  import Search from '@lucide/svelte/icons/search';
   import { invoke } from '@tauri-apps/api/core';
-  import { onMount } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
+  import { protectComposition } from './input';
   import SearchHistory, { type HistoryEntry } from './SearchHistory.svelte';
 
-  let { disabled }: { disabled: boolean } = $props();
+  let {
+    disabled,
+    itemPanel,
+    busy = $bindable(false),
+  }: { disabled: boolean; itemPanel: Snippet; busy?: boolean } = $props();
   let expression = $state('');
   let count = $state<number | null>(null);
-  let busy = $state(false);
   let issue = $state('');
   let history = $state<HistoryEntry[]>([]);
+  let loading = $state(true);
   type MountInfo = { root: string; directory: string; expression: string };
   let mounted = $state<MountInfo | null>(null);
   let editId = $state<number | null>(null);
-  let queryInput: HTMLInputElement;
+  let queryInput = $state<HTMLInputElement>();
 
   async function perform(operation: () => Promise<void>) {
-    if (busy) return;
+    if (busy || disabled) return;
     busy = true;
     issue = '';
     try {
@@ -51,22 +57,27 @@
     editId = entry.id;
     count = null;
     issue = '';
-    queryInput.focus();
+    // Let the history menu finish returning focus before entering the query.
+    requestAnimationFrame(() => queryInput?.focus());
   }
 
-  function cancelEdit() {
+  async function cancelEdit() {
     expression = '';
     editId = null;
     count = null;
     issue = '';
+    await tick();
+    queryInput?.focus();
   }
 
-  function deletePast(entry: HistoryEntry) {
-    return perform(async () => {
+  async function deletePast(entry: HistoryEntry) {
+    await perform(async () => {
       await invoke('remove_search', { id: entry.id });
-      if (editId === entry.id) cancelEdit();
+      if (editId === entry.id) await cancelEdit();
       await refreshHistory();
     });
+    await tick();
+    queryInput?.focus();
   }
 
   function mountPast(entry: HistoryEntry) {
@@ -91,101 +102,163 @@
   }
 
   onMount(() => {
-    void perform(async () => {
-      await refreshHistory();
-      mounted = await invoke<MountInfo | null>('get_mount_info');
-    });
+    void (async () => {
+      try {
+        await refreshHistory();
+        mounted = await invoke<MountInfo | null>('get_mount_info');
+      } catch (error) {
+        issue = String(error);
+      } finally {
+        loading = false;
+      }
+    })();
   });
 </script>
 
-<section id="tag-search" class="panel" aria-labelledby="search-heading">
-  <h2 id="search-heading">Search tags</h2>
-  <form
-    onsubmit={(event) => {
-      event.preventDefault();
-      void runSearch();
-    }}
+<div class="workspace">
+  <section
+    id="tag-search"
+    class="panel search-panel"
+    aria-labelledby="search-heading"
   >
-    <label for="tag-query">Tag query</label>
-    <input
-      id="tag-query"
-      aria-describedby="query-hint"
-      bind:this={queryInput}
-      bind:value={expression}
-      oninput={() => {
-        count = null;
-        issue = '';
-      }}
-      disabled={disabled || busy}
-    />
-    <button type="submit" disabled={disabled || busy}>Search</button>
-    {#if editId !== null}
-      <button type="button" disabled={disabled || busy} onclick={cancelEdit}>
-        Cancel edit
-      </button>
-    {/if}
-  </form>
-  {#if editId !== null}<p>
-      Editing a past search. Search to save the change.
-    </p>{/if}
-  <p id="query-hint">
-    Require <code>+film</code>, exclude <code>-duplicate</code>, or match any of
-    <code>|rare |remastered</code>. Quote a name like
-    <code>+"director's cut"</code>. Leave the query blank to find all tracked
-    items.
-  </p>
-  <p role="status">
-    {#if busy}Working…{:else if count === 0}No matching tracked items.{:else if count !== null}
-      {count.toLocaleString()} {count === 1 ? 'match' : 'matches'}.
-    {/if}
-  </p>
-  {#if issue}<p role="alert">{issue}</p>{/if}
-  {#if mounted}
-    <div class="mount" aria-label="Mounted search">
-      <p>
-        <strong>{mounted.root}</strong>
-        <code>{mounted.expression || 'All tracked items'}</code>
-      </p>
-      <p>{mounted.directory}</p>
-      <button type="button" disabled={disabled || busy} onclick={openExplorer}>
-        Open in Explorer
-      </button>
-      <button type="button" disabled={disabled || busy} onclick={unmount}>
-        Unmount
-      </button>
+    <div class="search-heading">
+      <h2 id="search-heading">Search tags</h2>
+      <details>
+        <summary>Query help</summary>
+        <p>
+          Require <code>+film</code>, exclude <code>-duplicate</code>, or match
+          any of
+          <code>|rare |remastered</code>. Quote a tag like
+          <code>+"director's cut"</code>. Leave the query blank to find all
+          tracked items.
+        </p>
+      </details>
     </div>
-  {/if}
+    <form
+      onsubmit={(event) => {
+        event.preventDefault();
+        void runSearch();
+      }}
+    >
+      <label class="sr-only" for="tag-query">Tag query</label>
+      <div class="field-row">
+        <input
+          id="tag-query"
+          class="app-input query"
+          placeholder="+film -duplicate"
+          bind:this={queryInput}
+          bind:value={expression}
+          onkeydown={protectComposition}
+          oninput={() => {
+            count = null;
+            issue = '';
+          }}
+          disabled={disabled || busy || loading}
+        />
+        <button
+          type="submit"
+          class="btn app-button primary"
+          disabled={disabled || busy || loading}
+        >
+          <Search size={18} aria-hidden="true" /> Search
+        </button>
+        {#if editId !== null}
+          <button
+            type="button"
+            class="btn app-button ghost"
+            disabled={disabled || busy}
+            onclick={cancelEdit}
+          >
+            Cancel edit
+          </button>
+        {/if}
+      </div>
+    </form>
+    {#if editId !== null}<p class="notice edit-note">
+        Editing a past search. Search to save the change.
+      </p>{/if}
+    <p class="feedback" role="status">
+      {#if busy}Working…{:else if count === 0}No matching tracked items.{:else if count !== null}{count.toLocaleString()}
+        {count === 1 ? 'match' : 'matches'}.{/if}
+    </p>
+    {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
+    {#if mounted}
+      <div class="notice mount" aria-label="Mounted search">
+        <p>
+          <strong>{mounted.root}</strong>
+          <code>{mounted.expression || 'All tracked items'}</code>
+        </p>
+        <p>{mounted.directory}</p>
+        <div class="action-row">
+          <button
+            type="button"
+            class="btn app-button"
+            disabled={disabled || busy}
+            onclick={openExplorer}
+          >
+            Open in Explorer
+          </button>
+          <button
+            type="button"
+            class="btn app-button"
+            disabled={disabled || busy}
+            onclick={unmount}
+          >
+            Unmount
+          </button>
+        </div>
+      </div>
+    {/if}
+  </section>
+  {@render itemPanel()}
   <SearchHistory
     entries={history}
-    disabled={disabled || busy}
+    disabled={disabled || busy || loading}
+    {loading}
     onRun={runPast}
     onMountSearch={mountPast}
     mounted={mounted !== null}
     onEdit={beginEdit}
     onDelete={deletePast}
   />
-</section>
+</div>
 
 <style>
-  form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+  .search-panel {
+    grid-area: query;
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .search-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: start;
     gap: 0.5rem;
   }
-  input {
-    flex: 1 1 16rem;
-    min-width: 0;
+
+  .search-heading:has(details[open]) {
+    grid-template-columns: 1fr;
   }
-  input,
-  button {
-    font: inherit;
-    padding: 0.25rem 0.5rem;
+
+  summary {
+    width: fit-content;
+    color: var(--app-accent);
+    cursor: pointer;
+    padding-block: 0.125rem;
   }
-  .mount {
-    border: 1px solid #a1a1aa;
-    border-radius: 0.25rem;
-    padding: 0.5rem 0.75rem;
-    overflow-wrap: anywhere;
+
+  details p {
+    margin-top: 0.5rem;
+    color: var(--app-muted);
+  }
+
+  code,
+  .query {
+    font-family: var(--app-mono);
+  }
+
+  .edit-note {
+    background: var(--app-muted-surface);
   }
 </style>

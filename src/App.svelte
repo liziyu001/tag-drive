@@ -15,10 +15,11 @@
   let directory = $state<OpenDirectory | null>(null);
   let busy = $state(false);
   let itemBusy = $state(false);
+  let searchBusy = $state(false);
   let issue = $state('');
 
   async function act(operation: () => Promise<void>) {
-    if (busy || itemBusy) return;
+    if (busy || itemBusy || searchBusy) return;
     busy = true;
     issue = '';
     try {
@@ -68,7 +69,7 @@
     {/if}
     <button
       class="btn app-button {directory ? '' : 'primary'}"
-      disabled={!desktop || busy || itemBusy}
+      disabled={!desktop || busy || itemBusy || searchBusy}
       onclick={() => openDirectory()}
     >
       <FolderOpen size={18} aria-hidden="true" /> Open directory
@@ -86,12 +87,13 @@
       </p>
     </section>
   {:else if directory}
-    <div class="workspace">
-      {#key directory}
-        <SearchPanel disabled={busy || itemBusy} />
-        <SelectedItem disabled={busy} bind:busy={itemBusy} />
-      {/key}
-    </div>
+    {#key directory}
+      <SearchPanel disabled={busy || itemBusy} bind:busy={searchBusy}>
+        {#snippet itemPanel()}
+          <SelectedItem disabled={busy || searchBusy} bind:busy={itemBusy} />
+        {/snippet}
+      </SearchPanel>
+    {/key}
   {:else}
     <section class="panel welcome" aria-labelledby="welcome-title">
       <span class="welcome-icon">
