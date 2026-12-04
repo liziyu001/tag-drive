@@ -1,5 +1,6 @@
 mod names;
 mod projection;
+pub(crate) mod tag_target;
 #[cfg(test)]
 mod tests;
 mod windows;
@@ -95,6 +96,7 @@ pub fn mount_fixture(paths: &[PathBuf]) -> Result<MountedDrive> {
             parent: 0,
             source: None,
             source_identity: None,
+            tag_key: None,
         },
     ];
     for path in paths {
@@ -108,6 +110,7 @@ pub fn mount_fixture(paths: &[PathBuf]) -> Result<MountedDrive> {
             parent: 1,
             source: Some(source),
             source_identity: None,
+            tag_key: None,
         });
     }
     allocate_names(&mut entries);

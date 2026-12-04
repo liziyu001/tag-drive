@@ -42,7 +42,28 @@ impl Item {
     pub fn filesystem_identity(&self) -> Result<Option<Vec<u8>>> {
         identity::read(&self.path).map_err(error)
     }
+
+    #[cfg(windows)]
+    pub(crate) fn mount_tag_key(&self, id: i64) -> MountTagKey {
+        use sha2::{Digest, Sha256};
+
+        let path = path_key(&self.path);
+        let mut hash = Sha256::new();
+        hash.update([u8::from(self.folder)]);
+        hash.update((path.len() as u64).to_le_bytes());
+        hash.update(path);
+        if let Some(identity) = &self.known_identity {
+            hash.update(identity);
+        }
+        let mut key = [0; 40];
+        key[..8].copy_from_slice(&id.to_le_bytes());
+        key[8..].copy_from_slice(&hash.finalize());
+        key
+    }
 }
+
+#[cfg(windows)]
+pub(crate) type MountTagKey = [u8; 40];
 
 impl Scope {
     pub fn open(path: &Path) -> Result<Self> {
@@ -145,6 +166,32 @@ pub struct HistoryEntry {
 }
 
 impl Catalog {
+    #[cfg(windows)]
+    pub(crate) fn mounted_tag_item(database: &Path, key: MountTagKey) -> Result<Item> {
+        let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(error)?;
+        let id = i64::from_le_bytes(key[..8].try_into().expect("mount key contains an item ID"));
+        let record: Option<(Vec<u8>, bool, Option<Vec<u8>>)> = connection
+            .query_row(
+                "SELECT path, is_folder, identity FROM items WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()
+            .map_err(error)?;
+        let stale = "The mounted item no longer matches its catalog record. Remount the search and try again.";
+        let (path, folder, known_identity) = record.ok_or(stale)?;
+        let item = Item {
+            path: path_from_key(path)?,
+            folder,
+            known_identity,
+        };
+        if item.mount_tag_key(id) != key {
+            return Err(stale.into());
+        }
+        Ok(item)
+    }
+
     pub(crate) fn existing_tags(database: &Path, item: &Item) -> Result<Vec<String>> {
         match fs::metadata(database) {
             Ok(_) => {}

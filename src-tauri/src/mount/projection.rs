@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::catalog::Item;
+use crate::catalog::{Item, MountTagKey};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ProjectedEntry {
@@ -12,6 +12,7 @@ pub(super) struct ProjectedEntry {
     pub parent: usize,
     pub source: Option<PathBuf>,
     pub source_identity: Option<Vec<u8>>,
+    pub tag_key: Option<MountTagKey>,
 }
 
 impl ProjectedEntry {
@@ -21,6 +22,7 @@ impl ProjectedEntry {
             parent: 0,
             source: None,
             source_identity: None,
+            tag_key: None,
         }
     }
 }
@@ -36,7 +38,7 @@ pub(super) fn project(mut matches: Vec<(i64, Item)>) -> Vec<ProjectedEntry> {
         .collect();
     let mut entries = Vec::with_capacity(matches.len() + 1);
     entries.push(ProjectedEntry::root());
-    entries.extend(matches.iter().map(|(_, item)| {
+    entries.extend(matches.iter().map(|(id, item)| {
         let parent = item
             .path
             .ancestors()
@@ -52,6 +54,7 @@ pub(super) fn project(mut matches: Vec<(i64, Item)>) -> Vec<ProjectedEntry> {
             parent,
             source: (!item.folder).then(|| item.path.clone()),
             source_identity: item.known_identity.clone(),
+            tag_key: Some(item.mount_tag_key(*id)),
         }
     }));
     entries

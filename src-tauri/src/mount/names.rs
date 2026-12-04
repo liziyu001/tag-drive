@@ -128,21 +128,23 @@ mod tests {
     use crate::catalog::Item;
 
     fn fixture(reversed: bool) -> Vec<ProjectedEntry> {
-        let mut items = [
+        let mut items: Vec<_> = [
             (r"C:\A\Film.mkv", false),
             (r"C:\B\film.MKV", false),
             (r"C:\C\Film (2).mkv", false),
             (r"C:\D\Film.mkv", true),
             (r"C:\D\Film.mkv\修復版\珍藏.png", false),
             (r"C:\E\Film.en.srt", false),
-        ];
+        ]
+        .into_iter()
+        .enumerate()
+        .collect();
         if reversed {
             items.reverse();
         }
         let mut entries = project(
             items
                 .into_iter()
-                .enumerate()
                 .map(|(id, (path, folder))| {
                     (
                         id as i64,
@@ -186,6 +188,7 @@ mod tests {
                 parent: 0,
                 source: Some(Path::new(source).join(&name)),
                 source_identity: None,
+                tag_key: None,
             });
         }
         allocate_names(&mut entries);

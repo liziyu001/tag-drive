@@ -143,6 +143,14 @@ async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDire
                 .transpose()?
         };
         let Some(path) = path else { return Ok(None) };
+        #[cfg(windows)]
+        if std::path::absolute(&path)
+            .is_ok_and(|absolute| mount::tag_target::is_projection(&absolute).unwrap_or(false))
+        {
+            return Err(
+                "Open the original archive directory instead of a mounted search result.".into(),
+            );
+        }
         let scope = Scope::open(&path)?;
         let path = display_path(scope.path());
         let scan = scope.scan()?;

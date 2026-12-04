@@ -78,6 +78,8 @@ Select one or more source files or folders, right-click the selection, and choos
 
 The popup works with the main app closed and uses the same tag catalog. A selected folder gets the tag directly. Open the main workspace to apply a tag recursively. If quick tagging was already registered, run the registration command again with the updated executable to enable multi-selection.
 
+You can also quick-tag files and folders inside a mounted search result. Tag Drive saves the tag on the original item, including when the mounted name has a collision suffix. The next search sees the change. Remount to refresh the drive. The drive root has no original item, and **Open with Tag Drive** opens source folders.
+
 For a different build or after moving the executable, rerun the command with its new path. Remove the menu entry for your Windows account with this command.
 
 ```powershell

@@ -16,6 +16,9 @@ use crate::{
     catalog_path, display_path,
 };
 
+#[cfg(windows)]
+use crate::mount::tag_target;
+
 pub(crate) const WINDOW: &str = "quick-tag";
 
 pub(crate) struct QuickTag {
@@ -68,7 +71,9 @@ fn resolve_target(path: &Path) -> Result<Item> {
         return Err("Choose an absolute path to a source file or folder.".into());
     }
     #[cfg(windows)]
-    require_source_volume(path)?;
+    if tag_target::is_projection(path)? {
+        return Err("Choose an original file or folder.".into());
+    }
     for ancestor in path
         .ancestors()
         .take_while(|ancestor| ancestor.is_absolute())
@@ -89,39 +94,20 @@ fn resolve_target(path: &Path) -> Result<Item> {
     Ok(item)
 }
 
-#[cfg(windows)]
-fn require_source_volume(path: &Path) -> Result<()> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::{Win32::Storage::FileSystem::GetVolumeInformationW, core::PCWSTR};
-
-    let root = path
-        .ancestors()
-        .take_while(|part| part.is_absolute())
-        .last()
-        .ok_or("Could not identify the source volume.")?;
-    let mut root: Vec<u16> = root.as_os_str().encode_wide().collect();
-    if root.last() != Some(&(b'\\' as u16)) {
-        root.push(b'\\' as u16);
+fn resolve_selection(path: &Path, database: &Path) -> Result<Item> {
+    #[cfg(windows)]
+    if path.is_absolute() && tag_target::is_projection(path)? {
+        let original = Catalog::mounted_tag_item(database, tag_target::read_key(path)?)?;
+        let item = resolve_target(&original.path)?;
+        if item.folder != original.folder
+            || (original.known_identity.is_some() && item.known_identity != original.known_identity)
+        {
+            return Err("The original item changed. Remount the search and try again.".into());
+        }
+        return Ok(item);
     }
-    root.push(0);
-    let mut filesystem = [0; 64];
-    // The API reads a nul-terminated root and writes within the supplied slice.
-    unsafe {
-        GetVolumeInformationW(
-            PCWSTR(root.as_ptr()),
-            None,
-            None,
-            None,
-            None,
-            Some(&mut filesystem),
-        )
-    }
-    .map_err(error)?;
-    let name = String::from_utf16_lossy(&filesystem);
-    if name.trim_end_matches('\0').ends_with("TagDrive") {
-        return Err("Tag the original item instead of a mounted search result.".into());
-    }
-    Ok(())
+    let _ = database;
+    resolve_target(path)
 }
 
 fn revalidate(item: &Item) -> Result<()> {
@@ -155,11 +141,12 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<SelectionDetails> {
         let state = app.state::<QuickTag>();
         let paths = state.paths.as_ref().ok_or("Quick tagging is not active.")?;
         let paths = paths.as_ref().map_err(Clone::clone)?;
+        let database = catalog_path(&app)?;
         let mut seen = HashSet::new();
         let mut items = Vec::new();
         for path in paths {
-            let item =
-                resolve_target(path).map_err(|issue| format!("{}\n{issue}", display_path(path)))?;
+            let item = resolve_selection(path, &database)
+                .map_err(|issue| format!("{}\n{issue}", display_path(path)))?;
             if seen.insert(item.path.clone()) {
                 items.push(item);
             }
@@ -174,7 +161,7 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<SelectionDetails> {
                     .to_string_lossy()
                     .into_owned(),
                 path: display_path(&item.path),
-                tags: Catalog::existing_tags(&catalog_path(&app)?, item)?,
+                tags: Catalog::existing_tags(&database, item)?,
             }),
             _ => SelectionDetails::Batch { count: items.len() },
         };
@@ -387,17 +374,57 @@ mod tests {
     #[cfg(windows)]
     #[test]
     #[ignore = "requires the installed WinFsp driver and a free Windows drive letter"]
-    fn quick_tag_rejects_a_projected_target() {
+    fn quick_tag_mount_resolves_originals_without_changing_snapshot() {
         let directory = tempfile::tempdir().unwrap();
-        let source = directory.path().join("source.txt");
-        fs::write(&source, b"original").unwrap();
-        let drive = crate::mount::mount_fixture(&[source]).unwrap();
-        let path = drive
-            .root()
-            .join(crate::mount::FIXTURE_DIRECTORY)
-            .join("source.txt");
-        assert!(path.is_file());
-        let issue = resolve_target(&path).err().unwrap();
-        assert!(issue.contains("mounted search result"), "{issue}");
+        let archive = directory.path().join("archive");
+        let first = archive.join("cut A").join("映画.txt");
+        let second = archive.join("cut B").join("映画.txt");
+        let folder = archive.join("資料");
+        fs::create_dir_all(first.parent().unwrap()).unwrap();
+        fs::create_dir_all(second.parent().unwrap()).unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(&first, b"first").unwrap();
+        fs::write(&second, b"second").unwrap();
+        fs::write(folder.join("child.txt"), b"child").unwrap();
+        let database = directory.path().join("catalog.sqlite3");
+        let mut catalog = Catalog::open(&database).unwrap();
+        for path in [&first, &second, &folder] {
+            save(&mut catalog, &resolve_target(path).unwrap(), "mounted").unwrap();
+        }
+        let scope = Scope::open(&archive).unwrap();
+        {
+            let drive =
+                crate::mount::mount_catalog(&mut catalog, &scope, "+mounted -shortlist").unwrap();
+            let root = drive.root();
+            let unsuffixed = root.join("映画.txt");
+            let suffixed = root.join("映画 (2).txt");
+            let projected_folder = root.join("資料");
+            let root_error = resolve_selection(root, &database).err().unwrap();
+            assert!(root_error.contains("no original item"), "{root_error}");
+            assert_eq!(
+                resolve_selection(&unsuffixed, &database).unwrap().path,
+                first.canonicalize().unwrap()
+            );
+            let selected = [
+                resolve_selection(&suffixed, &database).unwrap(),
+                resolve_selection(&projected_folder, &database).unwrap(),
+            ];
+            assert_eq!(selected[0].path, second.canonicalize().unwrap());
+            assert_eq!(selected[1].path, folder.canonicalize().unwrap());
+            catalog.add_quick_tag(&selected, "shortlist").unwrap();
+            assert_eq!(fs::read(suffixed).unwrap(), b"second");
+            assert!(projected_folder.is_dir());
+            assert!(unsuffixed.is_file());
+        }
+        let shortlist = catalog
+            .search(&scope, &TagQuery::parse("+shortlist").unwrap())
+            .unwrap();
+        assert_eq!(shortlist.len(), 2);
+        let drive =
+            crate::mount::mount_catalog(&mut catalog, &scope, "+mounted -shortlist").unwrap();
+        assert!(drive.root().join("映画.txt").is_file());
+        assert!(!drive.root().join("映画 (2).txt").exists());
+        assert!(!drive.root().join("資料").exists());
+        assert_eq!(fs::read(second).unwrap(), b"second");
     }
 }
