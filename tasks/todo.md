@@ -125,3 +125,67 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 ## Checkpoint after Task 13
 
 - [x] Acceptance checks passed on Windows using the built app. The [smoke test](windows-smoke.md#verification-result) records the result and the [README](../README.md) describes mount and recovery behavior.
+
+## Frontend redesign
+
+Follow the [approved appearance](../SPEC-frontend-redesign.md#visual-direction) and the [frontend plan](plan.md#frontend-redesign).
+
+### 14. Prove the component layer
+
+- [ ] **Deliverable** — Integrate the selected component layer and shared theme. Apply it to the live **Open directory** control.
+- [ ] **Acceptance** — The control renders offline in the built Windows app, opens the native picker, and uses the slate-and-blue palette and roomier sizing in both appearances.
+- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run build`, and `npm.cmd run tauri build -- --debug --no-bundle`. Open the built app and exercise the picker in light and dark Windows modes.
+
+**Depends on** approval of the plan. **Medium** — `package.json`, `package-lock.json`, `vite.config.js`, `src/App.svelte`, and the theme stylesheet.
+
+### 15. Lay out the archive workspace
+
+- [ ] **Deliverable** — Show the archive path and scan summary in a toolbar. Give search and the selected item separate columns with a stacked narrow layout.
+- [ ] **Acceptance** — Open from a launch path or picker. Show scan totals and unreadable paths. Reach every section at 1040 × 700 and 800 × 600, with long paths wrapping and actions visible at 125% Windows scaling.
+- [ ] **Verify** — Run `npm.cmd run check` and `npm.cmd run tauri dev`. Open the mixed-language fixture and review both window sizes.
+
+**Depends on** Task 14. **Medium** — `src/App.svelte`, the archive toolbar, workspace styles, and window configuration.
+
+### Checkpoint after Tasks 14–15
+
+- [ ] Review the palette and roomier controls in the native window. Confirm that the two layouts work and that opening an archive still reaches the existing workflows.
+
+### 16. Restyle item selection and tagging
+
+- [ ] **Deliverable** — Put native item selection, removable tag chips, direct tagging, recursive apply, and file fingerprinting in the selected-item panel.
+- [ ] **Acceptance** — Pick a file, folder, or the opened folder. A canceled picker preserves selection. Tag and untag, apply recursively, and save a file fingerprint with action-specific feedback. Complete Japanese and Chinese IME composition before submitting.
+- [ ] **Verify** — Run `npm.cmd run check` and exercise file, folder, and cancellation paths in `npm.cmd run tauri dev`.
+
+**Depends on** Task 15. **Medium** — `src/App.svelte`, the selected-item panel, and its styles.
+
+### 17. Restyle search and history
+
+- [ ] **Deliverable** — Build the query form, help, and history rows with visible **Run** and **Mount** controls and a keyboard-accessible row menu.
+- [ ] **Acceptance** — Distinguish counts, zero results, and syntax errors. Rerun, edit, cancel, and delete history entries. Keep focus predictable on open and dismiss, and preserve IME input.
+- [ ] **Verify** — Run `npm.cmd run check` and `npm.cmd run lint`. Rerun and edit the mixed-language queries in the Windows fixture using the keyboard.
+
+**Depends on** Task 15. **Medium** — `src/SearchPanel.svelte`, `src/SearchHistory.svelte`, and associated styles.
+
+### Checkpoint after Tasks 16–17
+
+- [ ] Exercise the full tagging and search flows from the restyled workspace. Review the selected-item panel and history with mixed-language names, a narrow window, and keyboard navigation.
+
+### 18. Put mount status and controls in the toolbar region
+
+- [ ] **Deliverable** — Expose the mounted letter, query, and source scope below the archive toolbar, with **Open in Explorer** and **Unmount**.
+- [ ] **Acceptance** — Mount from history and open Explorer. While mounted, keep the original mount scope visible after switching archives and prevent a second mount. Unmount and mount again from the new scope.
+- [ ] **Verify** — Run `npm.cmd run check` and `npm.cmd run tauri dev`. Test scope switching, unmount, and normal exit with a drive active.
+
+**Depends on** Tasks 15 and 17. **Medium** — `src/App.svelte`, `src/SearchPanel.svelte`, and the mount status component.
+
+### 19. Verify frontend parity on Windows
+
+- [ ] **Deliverable** — Verify the finished UI in the built executable and refresh smoke-test instructions for the new control locations.
+- [ ] **Acceptance** — Pass the redesign spec and the original Windows fixture, including playback and seeking, shutdown cleanup, both system appearances, Windows contrast themes, and keyboard and IME checks.
+- [ ] **Verify** — Run the [checkpoint commands](plan.md#verification-commands), both live WinFsp tests, and the [Windows smoke test](windows-smoke.md).
+
+**Depends on** Tasks 16–18. **Small** — `tasks/windows-smoke.md` and `README.md`.
+
+### Checkpoint after Tasks 18–19
+
+- [ ] Verify every current feature in the built Windows app. Record the results before marking the redesign implemented.

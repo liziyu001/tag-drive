@@ -1,6 +1,6 @@
 # Spec Delta: Tag Drive frontend redesign — V1
 
-Status: proposed
+Status: approved for planning
 
 Baseline: [Tag Drive capability map](spec/capability-map.md#confirmed-behavior) and [Windows archive smoke test](tasks/windows-smoke.md).
 
@@ -30,14 +30,17 @@ Search history                          …\日本映画\修復版\Film 01.mkv
 ```
 
 - Keep the native Windows title bar. Put the opened path and scan summary in a slim toolbar, with **Open directory** visible from any state. Start around 1040 × 700 logical pixels where the display allows it. At narrower widths, stack the workspace in one scrolling column and move the item panel above the history list.
-- Keep search input and history together on wide windows. Use compact horizontal history rows with **Run** and **Mount** in view. Put **Edit** and **Delete** in a keyboard-accessible row menu. Keep editing and cancellation in the query form, with syntax examples available through **Query help**.
+- Keep search input and history together on wide windows. Use horizontal history rows with **Run** and **Mount** in view. Put **Edit** and **Delete** in a keyboard-accessible row menu. Keep editing and cancellation in the query form, with syntax examples available through **Query help**.
 - Show the selected item's name, kind, and full path in the side panel. Use removable chips for assigned tags and a labeled input for adding one. Surface **Recursive apply** for folders and **Save recovery fingerprint** for files.
 - Give the active mount a dedicated strip below the toolbar. Show the drive letter, expression, source scope, and the two mount actions. Keep the mounted scope visible when the user opens a different directory. Distinguish mounted state with text and an icon as well as color.
 - Give each state a clear next action. Before opening an archive, show the directory picker action. During commands, keep feedback beside the relevant section and prevent double submission. Keep errors readable until the next relevant action and distinguish an empty search, empty history, and canceled picker.
 
 ## Visual direction
 
-Use one accent, restrained borders, modest 6–8 px corner radii, and flat surfaces. Use the Windows system font with CJK fallback and a monospace style for query expressions. Align labels and controls, give the currently relevant primary action greater weight, and pair icons with labels for primary actions. Follow the Windows light or dark preference. Both appearances use the same layout and pass the same readability checks. Palette and spacing are the two choices below.
+Use one accent, restrained borders, modest 6–8 px corner radii, and flat surfaces. Use the Windows system font with CJK fallback and a monospace style for query expressions. Align labels and controls, give the currently relevant primary action greater weight, and pair icons with labels for primary actions. Follow the Windows light or dark preference. Both appearances use the same layout and pass the same readability checks.
+
+- **Slate and blue (1A).** Use cool gray surfaces and a clear blue accent. Use `#F3F6FA` and `#245BB8` as light references, and `#151C28` and `#82AEFF` as dark references. Tune the exact shades for contrast.
+- **Roomier spacing (2B).** Aim for 42 px controls and 48 px history rows, with more space between form rows and panels. Start at 15–16 px for body text and control labels. Let rows grow when labels or queries wrap so a narrow window stays readable.
 
 ## Stack and boundaries
 
@@ -63,15 +66,8 @@ The frontend lives under `src/`. Use `npm.cmd run dev` to review visual states, 
 
 ## Roadmap for review
 
-1. **Appearance preview.** Review the toolbar, split layout, history rows, and selected-item panel with realistic mixed-language fixtures at both window sizes. Settle the palette and density before applying them across the app.
+1. **Appearance preview.** Review the toolbar, split layout, history rows, and selected-item panel with mixed-language fixtures at both window sizes. Check the roomier spacing in the native window.
 2. **Working desktop.** Review the complete archive, tagging, search-history, and mount flows in the Windows app, including empty, loading, and error states.
 3. **Windows acceptance.** Walk the parity checklist and replay the Explorer and media smoke test. Finish when the redesign passes the same workflow as the current app.
 
-## Appearance decisions
-
-| Question       | A                                                                                                                                                                                   | B                                                                                                                                                               |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **1. Palette** | **Slate and blue (recommended).** Cool light gray or blue-black surfaces, with a clear blue action accent. Light example `#F3F6FA` / `#245BB8`. Dark example `#151C28` / `#82AEFF`. | **Warm gray and amber.** Warm white or charcoal surfaces, with an amber action accent. Light example `#F8F5EF` / `#8A4E16`. Dark example `#211D19` / `#F0BC72`. |
-| **2. Density** | **Compact utility (recommended).** Approximately 36 px controls and 40 px history rows, with one line per query when space allows.                                                  | **Roomier utility.** Approximately 42 px controls and 48 px history rows, with more space between panels and form rows.                                         |
-
-A reply like **1A, 2B** is enough. The choices affect appearance only. Contrast and keyboard support apply to both.
+The [implementation plan](tasks/plan.md#frontend-redesign) and [checklist](tasks/todo.md#frontend-redesign) cover the approved appearance.

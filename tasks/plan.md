@@ -46,3 +46,20 @@ Use native Rust path types through filesystem operations. Preserve spelling thro
 From the repository root on Windows, run `cargo test --manifest-path src-tauri/Cargo.toml --locked` for Rust changes, with a test-name filter where useful. Start interactive checks with `npm.cmd run tauri dev`. At checkpoints, run the full Rust tests, `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check`, `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --locked -- -D warnings`, `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd run format:check`, and `npm.cmd run tauri build -- --debug --no-bundle`.
 
 An increment is done when its acceptance checks pass through its normal entry point and its relevant failure cases are exercised. Use disposable archives for mount tests and compare source contents and names before and after the workflow.
+
+## Frontend redesign
+
+Source specification [frontend redesign](../SPEC-frontend-redesign.md). The [frontend checklist](todo.md#frontend-redesign) continues after the completed Windows workflow.
+
+Begin by proving the proposed component layer in the existing Vite build and Windows WebView2. Put slate, blue, typography, and spacing in shared theme styles. Keep the workspace in Svelte and retain the existing Tauri command calls. Compose the main screen from the archive toolbar, query and history section, selected-item panel, and mount strip.
+
+The archive shell and theme establish the layout. The selected-item panel and query/history redesign then depend on that layout and can be reviewed independently. Mount presentation follows history so the row actions and top strip share one mount state. Browser review covers visual states, reflow, keyboard operation, and error feedback. The built Windows app covers native pickers, IME input, and drive behavior.
+
+| Risk                                                                       | Mitigation                                                                                                                     |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| The component layer conflicts with Vite or renders incorrectly in WebView2 | Prove local rendering and package resolution first. Use Svelte and compatible CSS if integration would narrow Windows support. |
+| Larger controls crowd the 800 × 600 window                                 | Stack panels, wrap actions, and verify all controls at 125% Windows scaling.                                                   |
+| Editing a query or changing scope obscures which drive is mounted          | Preserve the active mount data and display its own scope and expression in the top strip.                                      |
+| Restyled forms interfere with keyboard input or IME composition            | Check Enter, Escape, focus return, and Japanese and Chinese composition in the built app.                                      |
+
+The review milestones are the archive shell, the complete tagging and search workspace, and the Windows parity run. No appearance questions remain open.
