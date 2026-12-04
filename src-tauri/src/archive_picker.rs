@@ -17,7 +17,7 @@ pub(crate) struct ArchiveEntry {
     pub folder: bool,
 }
 
-fn check_path(path: &Path) -> Result<()> {
+pub(crate) fn check_path(path: &Path) -> Result<()> {
     if is_link(&fs::symlink_metadata(path).map_err(error)?) {
         return Err("Archive paths through links or junctions are unavailable.".into());
     }

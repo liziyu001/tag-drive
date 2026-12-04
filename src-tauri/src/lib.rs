@@ -4,6 +4,7 @@ mod catalog;
 mod desktop_mount;
 #[cfg(windows)]
 pub mod mount;
+mod quick_tag;
 mod tag_search;
 
 use std::{
@@ -102,10 +103,20 @@ fn display_path(path: &Path) -> String {
     path.strip_prefix(r"\\?\").unwrap_or(&path).to_owned()
 }
 
+fn catalog_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app
+        .path()
+        .app_local_data_dir()
+        .map_err(error)?
+        .join("catalog.sqlite3"))
+}
+
 fn catalog(app: &AppHandle) -> Result<Catalog> {
-    let directory = app.path().app_local_data_dir().map_err(error)?;
-    fs::create_dir_all(&directory).map_err(error)?;
-    Catalog::open(&directory.join("catalog.sqlite3"))
+    let path = catalog_path(app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(error)?;
+    }
+    Catalog::open(&path)
 }
 
 async fn background<T: Send + 'static>(
@@ -348,13 +359,30 @@ async fn remove_search(app: AppHandle, id: i64) -> Result<()> {
 }
 
 pub fn run() {
+    let quick_tag = quick_tag::launch_target(std::env::args_os().skip(1));
+    let mut context = tauri::generate_context!();
+    if quick_tag.is_some() {
+        let window = &mut context.config_mut().app.windows[0];
+        window.label = quick_tag::WINDOW.into();
+        window.title = "Tag with Tag Drive".into();
+        window.width = 480.0;
+        window.height = 340.0;
+        window.min_width = Some(360.0);
+        window.min_height = Some(270.0);
+        window.center = true;
+    }
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(quick_tag::QuickTag::new(quick_tag))
         .manage(Mutex::new(Session::default()));
     #[cfg(windows)]
     let builder = builder.manage(Mutex::new(mount::MountState::default()));
     builder
+        .on_window_event(quick_tag::window_event)
         .invoke_handler(tauri::generate_handler![
+            quick_tag::load_quick_tag,
+            quick_tag::save_quick_tag,
+            quick_tag::dismiss_quick_tag,
             open_directory,
             list_archive_children,
             pick_item,
@@ -376,7 +404,7 @@ pub fn run() {
             #[cfg(windows)]
             desktop_mount::unmount_search
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("could not start Tag Drive")
         .run(|_app, _event| {
             #[cfg(windows)]

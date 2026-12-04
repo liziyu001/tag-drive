@@ -7,7 +7,6 @@
   import SelectedItem from './SelectedItem.svelte';
   import SearchPanel from './SearchPanel.svelte';
   import { createScopedTags } from './scopedTags.svelte';
-  import './app.css';
 
   type OpenDirectory = {
     path: string;

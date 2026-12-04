@@ -369,8 +369,15 @@ impl Catalog {
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
         let tag = tag_name(tag)?;
-        let tx = self.0.transaction().map_err(error)?;
-        let item_id = ensure_item(&tx, &item.path, item.folder)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let identity = item.filesystem_identity()?;
+        if item.known_identity.is_some() && item.known_identity != identity {
+            return Err("The selected item changed. Select it again.".into());
+        }
+        let item_id = ensure_item_with_identity(&tx, &item.path, item.folder, identity)?;
         if add {
             assign(&tx, item_id, ensure_tag(&tx, tag)?)?;
         } else {
@@ -458,8 +465,17 @@ fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
 }
 
 fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
-    let key = path_key(path);
     let identity = identity::read(path).map_err(error)?;
+    ensure_item_with_identity(tx, path, folder, identity)
+}
+
+fn ensure_item_with_identity(
+    tx: &Transaction<'_>,
+    path: &Path,
+    folder: bool,
+    identity: Option<Vec<u8>>,
+) -> Result<i64> {
+    let key = path_key(path);
     let existing: Option<(i64, bool, Option<Vec<u8>>)> = tx
         .query_row(
             "SELECT id, is_folder, identity FROM items WHERE path = ?1",
