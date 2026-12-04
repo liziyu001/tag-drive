@@ -2,7 +2,7 @@
   import Search from '@lucide/svelte/icons/search';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick, type Snippet } from 'svelte';
-  import { protectComposition } from './input';
+  import QueryInput from './QueryInput.svelte';
   import { createQueryDraft } from './queryDraft.svelte';
   import type { ScopedTags, TagGroup } from './scopedTags.svelte';
   import SearchHistory, { type HistoryEntry } from './SearchHistory.svelte';
@@ -156,17 +156,14 @@
     >
       <label class="sr-only" for="tag-query">Tag query</label>
       <div class="field-row">
-        <input
-          id="tag-query"
-          class="app-input query"
-          placeholder="+film -duplicate"
-          bind:this={queryInput}
-          value={draft.state.text}
-          onkeydown={protectComposition}
-          oninput={(event) => editText(event.currentTarget.value)}
-          oncompositionstart={draft.startComposition}
-          oncompositionend={(event) =>
-            void draft.endComposition(event.currentTarget.value)}
+        <QueryInput
+          bind:input={queryInput}
+          text={draft.state.text}
+          tags={scopedTags}
+          composing={draft.state.composing}
+          onText={editText}
+          onCompositionStart={draft.startComposition}
+          onCompositionEnd={draft.endComposition}
           disabled={disabled || busy || loading}
         />
         <button
@@ -275,8 +272,7 @@
     margin-bottom: 0.75rem;
   }
 
-  code,
-  .query {
+  code {
     font-family: var(--app-mono);
   }
 
