@@ -11,7 +11,7 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 
 The mounted drive keeps matching folders and skips intermediate folders that fail the query. Each match appears under its nearest matching folder, or at the drive root. Colliding names get numeric suffixes in the mount. File reads go to the originals, so availability still depends on the source archive.
 
-In the archive tree, use **Ctrl-click** to add or remove individual rows, or **Shift-click** to select a range of visible rows. For a batch, the panel shows the selection count and applies one tag to the selected files and folders. To return to one item, click a row or select a path with the text field or **Browse**.
+In the archive tree, use **Ctrl-click** to add or remove individual rows, or **Shift-click** to select a range of visible rows. The panel shows every tag assigned to at least one selected item. **Add tag** applies a tag to the whole selection, and removing a tag chip clears that assignment across the selection. To return to one item, click a row or select a path with the text field or **Browse**.
 
 ## Build prerequisites
 

@@ -279,7 +279,7 @@ async fn pick_archive_batch(
     scope_id: u64,
     request_id: u64,
     paths: Vec<String>,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let scope = app
         .state::<Mutex<Session>>()
         .lock()
@@ -287,11 +287,17 @@ async fn pick_archive_batch(
         .begin_selection(scope_id, request_id)?;
     background(move || {
         let selected = capture_archive_batch(&scope, paths)?;
+        let tags = match &selected {
+            Some(ActiveSelection::Batch(items)) => {
+                Catalog::existing_batch_tags(&catalog_path(&app)?, items)?
+            }
+            _ => Vec::new(),
+        };
         let state = app.state::<Mutex<Session>>();
         let mut session = state.lock().map_err(error)?;
         session.check_selection(scope_id, request_id)?;
         session.selected = selected;
-        Ok(())
+        Ok(tags)
     })
     .await
 }
@@ -335,22 +341,22 @@ async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedIte
     .await
 }
 
-fn tag_archive_batch(
+fn edit_archive_batch(
     catalog: &mut Catalog,
     scope: &Scope,
     items: &[Item],
     name: &str,
-) -> Result<usize> {
+    add: bool,
+) -> Result<Vec<String>> {
     for item in items {
         revalidate_selection_item(scope, item)
             .map_err(|issue| format!("{}\n{issue}", display_path(&item.path)))?;
     }
-    catalog.add_quick_tag(items, name)?;
-    Ok(items.len())
+    catalog.edit_batch_tag(items, name, add)
 }
 
 #[tauri::command]
-async fn add_archive_batch_tag(app: AppHandle, name: String) -> Result<usize> {
+async fn edit_archive_batch_tag(app: AppHandle, name: String, add: bool) -> Result<Vec<String>> {
     background(move || {
         let state = app.state::<Mutex<Session>>();
         let session = state.lock().map_err(error)?;
@@ -361,7 +367,7 @@ async fn add_archive_batch_tag(app: AppHandle, name: String) -> Result<usize> {
         let Some(ActiveSelection::Batch(items)) = session.selected.as_ref() else {
             return Err("Select two or more items first.".into());
         };
-        tag_archive_batch(&mut catalog(&app)?, scope, items, &name)
+        edit_archive_batch(&mut catalog(&app)?, scope, items, &name, add)
     })
     .await
 }
@@ -407,10 +413,10 @@ mod picker_tests {
         };
         let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
         assert_eq!(
-            tag_archive_batch(&mut catalog, &scope, &items, "珍藏").unwrap(),
-            2
+            edit_archive_batch(&mut catalog, &scope, &items, "珍藏", true).unwrap(),
+            ["珍藏"]
         );
-        tag_archive_batch(&mut catalog, &scope, &items, "珍藏").unwrap();
+        edit_archive_batch(&mut catalog, &scope, &items, "珍藏", true).unwrap();
         let matches = catalog
             .search(&scope, &tag_search::TagQuery::parse("+珍藏").unwrap())
             .unwrap();
@@ -423,11 +429,78 @@ mod picker_tests {
         );
 
         fs::remove_file(archive.join("映画.txt")).unwrap();
-        assert!(tag_archive_batch(&mut catalog, &scope, &items, "invalid").is_err());
+        assert!(edit_archive_batch(&mut catalog, &scope, &items, "invalid", true).is_err());
         let matches = catalog
             .search(&scope, &tag_search::TagQuery::parse("+invalid").unwrap())
             .unwrap();
         assert!(matches.is_empty());
+    }
+
+    #[test]
+    fn archive_batch_unions_tags_and_removes_only_selected_assignments() {
+        let fixture = tempfile::tempdir().unwrap();
+        let archive = fixture.path().join("archive");
+        fs::create_dir(&archive).unwrap();
+        for path in ["first.txt", "second.txt", "untagged.txt", "unselected.txt"] {
+            fs::write(archive.join(path), path).unwrap();
+        }
+        let scope = Scope::open(&archive).unwrap();
+        let database = fixture.path().join("catalog.sqlite3");
+        let Some(ActiveSelection::Batch(items)) = capture_archive_batch(
+            &scope,
+            vec![
+                "first.txt".into(),
+                "second.txt".into(),
+                "untagged.txt".into(),
+            ],
+        )
+        .unwrap() else {
+            panic!("expected a batch");
+        };
+        assert!(
+            Catalog::existing_batch_tags(&database, &items)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(!database.exists());
+        let mut catalog = Catalog::open(&database).unwrap();
+        catalog.edit_tag(&items[0], "first", true).unwrap();
+        catalog.edit_tag(&items[1], "second", true).unwrap();
+        catalog.edit_tag(&items[0], "shared", true).unwrap();
+        catalog.edit_tag(&items[1], "shared", true).unwrap();
+        let unselected = capture_selection_item(&scope, &archive.join("unselected.txt")).unwrap();
+        catalog.edit_tag(&unselected, "shared", true).unwrap();
+        assert_eq!(
+            Catalog::existing_batch_tags(&database, &items).unwrap(),
+            ["first", "second", "shared"]
+        );
+
+        assert_eq!(
+            edit_archive_batch(&mut catalog, &scope, &items, "shared", false).unwrap(),
+            ["first", "second"]
+        );
+        let shared = tag_search::TagQuery::parse("+shared").unwrap();
+        let matches = catalog.search(&scope, &shared).unwrap();
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].1.path, unselected.path);
+        assert_eq!(
+            edit_archive_batch(&mut catalog, &scope, &items, "first", false).unwrap(),
+            ["second"]
+        );
+        assert_eq!(
+            catalog
+                .search(&scope, &tag_search::TagQuery::parse("").unwrap())
+                .unwrap()
+                .len(),
+            3
+        );
+
+        fs::remove_file(&items[2].path).unwrap();
+        assert!(edit_archive_batch(&mut catalog, &scope, &items, "second", false).is_err());
+        assert_eq!(
+            Catalog::existing_tags(&database, &items[1]).unwrap(),
+            ["second"]
+        );
     }
 
     #[test]
@@ -550,7 +623,7 @@ pub fn run() {
             pick_item,
             pick_archive_batch,
             edit_tag,
-            add_archive_batch_tag,
+            edit_archive_batch_tag,
             recursive_apply,
             save_recovery_fingerprint,
             run_search,

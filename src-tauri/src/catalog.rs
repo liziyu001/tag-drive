@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,7 @@ use serde::Serialize;
 use crate::tag_search::{TagQuery, tag_literal};
 
 pub type Result<T> = std::result::Result<T, String>;
+const CATALOG_VERSION: i64 = 4;
 
 const SEARCHABLE_SCOPE: &str = "(i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
     AND i.id NOT IN (SELECT id FROM unavailable_items)";
@@ -193,6 +195,10 @@ impl Catalog {
     }
 
     pub(crate) fn existing_tags(database: &Path, item: &Item) -> Result<Vec<String>> {
+        Self::existing_batch_tags(database, std::slice::from_ref(item))
+    }
+
+    pub(crate) fn existing_batch_tags(database: &Path, items: &[Item]) -> Result<Vec<String>> {
         match fs::metadata(database) {
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -205,33 +211,13 @@ impl Catalog {
         let version: i64 = snapshot
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
-        let key = path_key(&item.path);
-        let item_id: Option<i64> = match version {
-            0 => return Ok(Vec::new()),
-            1..=2 => snapshot.query_row(
-                "SELECT id FROM items WHERE path = ?1 AND is_folder = ?2",
-                params![key, item.folder],
-                |row| row.get(0),
-            ),
-            3..=4 => snapshot.query_row(
-                "SELECT id FROM items WHERE path = ?1 AND is_folder = ?2
-                 AND (identity IS NULL OR identity = ?3)",
-                params![key, item.folder, item.known_identity],
-                |row| row.get(0),
-            ),
-            _ => return Err(format!("Unsupported catalog version {version}.")),
+        let mut tags = BTreeSet::new();
+        for item in items {
+            if let Some(id) = existing_tag_item(&snapshot, item, version)? {
+                tags.extend(tags_for(&snapshot, id)?);
+            }
         }
-        .optional()
-        .map_err(error)?;
-        let item_id = if item_id.is_none() && version >= 3 {
-            quick_tag_moved_item(&snapshot, item)?
-        } else {
-            item_id
-        };
-        match item_id {
-            Some(id) => tags_for(&snapshot, id),
-            None => Ok(Vec::new()),
-        }
+        Ok(tags.into_iter().collect())
     }
 
     pub fn open(path: &Path) -> Result<Self> {
@@ -245,7 +231,7 @@ impl Catalog {
         let version: i64 = transaction
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(error)?;
-        if !(0..=4).contains(&version) {
+        if !(0..=CATALOG_VERSION).contains(&version) {
             return Err(format!("Unsupported catalog version {version}."));
         }
         if version == 0 {
@@ -474,18 +460,31 @@ impl Catalog {
     }
 
     pub(crate) fn add_quick_tag(&mut self, items: &[Item], tag: &str) -> Result<()> {
-        let tag = tag_name(tag)?;
         let tx = self
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(error)?;
-        let tag_id = ensure_tag(&tx, tag)?;
-        for item in items {
-            let id = resolve_tag_item(&tx, item, true)
-                .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
-            assign(&tx, id, tag_id)?;
-        }
+        apply_batch_tag(&tx, items, tag, true)?;
         tx.commit().map_err(error)
+    }
+
+    pub(crate) fn edit_batch_tag(
+        &mut self,
+        items: &[Item],
+        tag: &str,
+        add: bool,
+    ) -> Result<Vec<String>> {
+        let tx = self
+            .0
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(error)?;
+        let ids = apply_batch_tag(&tx, items, tag, add)?;
+        let mut tags = BTreeSet::new();
+        for id in ids {
+            tags.extend(tags_for(&tx, id)?);
+        }
+        tx.commit().map_err(error)?;
+        Ok(tags.into_iter().collect())
     }
 
     pub fn recursive_apply(&mut self, folder: &Item, tag: &str) -> Result<(usize, Vec<String>)> {
@@ -533,6 +532,42 @@ fn assign(tx: &Transaction<'_>, item: i64, tag: i64) -> Result<()> {
     Ok(())
 }
 
+fn apply_batch_tag(tx: &Transaction<'_>, items: &[Item], tag: &str, add: bool) -> Result<Vec<i64>> {
+    let tag = tag_name(tag)?;
+    let tag_id = if add {
+        Some(ensure_tag(tx, tag)?)
+    } else {
+        tx.query_row("SELECT id FROM tags WHERE name = ?1", [tag], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(error)?
+    };
+    let mut ids = Vec::with_capacity(items.len());
+    for item in items {
+        let id = if add {
+            resolve_tag_item(tx, item, true).map(Some)
+        } else {
+            verify_tag_identity(item).and_then(|_| existing_tag_item(tx, item, CATALOG_VERSION))
+        }
+        .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
+        let Some(id) = id else { continue };
+        if let Some(tag_id) = tag_id {
+            if add {
+                assign(tx, id, tag_id)?;
+            } else {
+                tx.execute(
+                    "DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = ?2",
+                    params![id, tag_id],
+                )
+                .map_err(error)?;
+            }
+        }
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
 fn path_key(path: &Path) -> Vec<u8> {
     #[cfg(windows)]
     {
@@ -564,6 +599,34 @@ fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
     }
 }
 
+fn existing_tag_item(connection: &Connection, item: &Item, version: i64) -> Result<Option<i64>> {
+    let key = path_key(&item.path);
+    let item_id: Option<i64> = match version {
+        0 => return Ok(None),
+        1..=2 => connection
+            .prepare_cached("SELECT id FROM items WHERE path = ?1 AND is_folder = ?2")
+            .map_err(error)?
+            .query_row(params![key, item.folder], |row| row.get(0)),
+        3..=CATALOG_VERSION => connection
+            .prepare_cached(
+                "SELECT id FROM items WHERE path = ?1 AND is_folder = ?2
+             AND (identity IS NULL OR identity = ?3)",
+            )
+            .map_err(error)?
+            .query_row(params![key, item.folder, item.known_identity], |row| {
+                row.get(0)
+            }),
+        _ => return Err(format!("Unsupported catalog version {version}.")),
+    }
+    .optional()
+    .map_err(error)?;
+    if item_id.is_none() && version >= 3 {
+        quick_tag_moved_item(connection, item)
+    } else {
+        Ok(item_id)
+    }
+}
+
 fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i64>> {
     let Some(identity) = item.known_identity.as_deref() else {
         return Ok(None);
@@ -581,7 +644,7 @@ fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i
 
     // An explicit selection can find a moved item by ID without scanning its archive.
     let mut statement = connection
-        .prepare("SELECT id, path FROM items WHERE identity = ?1 AND is_folder = ?2 LIMIT 2")
+        .prepare_cached("SELECT id, path FROM items WHERE identity = ?1 AND is_folder = ?2 LIMIT 2")
         .map_err(error)?;
     let mut records = statement
         .query(params![identity, item.folder])
@@ -607,11 +670,16 @@ fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i
     Ok(displaced.then_some(id))
 }
 
-fn resolve_tag_item(tx: &Transaction<'_>, item: &Item, follow_move: bool) -> Result<i64> {
+fn verify_tag_identity(item: &Item) -> Result<Option<Vec<u8>>> {
     let identity = item.filesystem_identity()?;
     if item.known_identity.is_some() && item.known_identity != identity {
         return Err("The selected item changed. Select it again.".into());
     }
+    Ok(identity)
+}
+
+fn resolve_tag_item(tx: &Transaction<'_>, item: &Item, follow_move: bool) -> Result<i64> {
+    let identity = verify_tag_identity(item)?;
     if follow_move && let Some(moved) = quick_tag_moved_item(tx, item)? {
         tx.execute(
             "UPDATE items SET path = ?1 WHERE id = ?2",
@@ -665,7 +733,7 @@ fn ensure_item_with_identity(
 }
 
 fn tags_for(connection: &Connection, item_id: i64) -> Result<Vec<String>> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "SELECT tags.name FROM tags JOIN item_tags ON tags.id = item_tags.tag_id WHERE item_tags.item_id = ?1 ORDER BY tags.name",
     ).map_err(error)?;
     statement

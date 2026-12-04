@@ -32,6 +32,7 @@
     busy?: boolean;
   } = $props();
   let selected = $state<Item | null>(null);
+  let batchTags = $state.raw<string[]>([]);
   let selectedPaths = $state.raw<string[]>([]);
   let previewPaths = $state.raw<string[] | null>(null);
   let queuedPaths: string[] | null = null;
@@ -45,6 +46,7 @@
   let tagInput = $state<HTMLInputElement>();
   const unavailable = $derived(disabled || busy);
   const treeDisabled = $derived(disabled || (busy && previewPaths === null));
+  const tags = $derived(selected?.tags ?? batchTags);
   const selectedName = $derived(
     selected?.path.split(/[\\/]/).filter(Boolean).at(-1),
   );
@@ -76,6 +78,7 @@
       });
       if (!item) return;
       selected = item;
+      batchTags = [];
       selectedPaths = [item.path];
       pathDraft = item.path;
       name = '';
@@ -114,7 +117,7 @@
     tree?.cancelReveal();
     pathIssue = '';
     await perform(async () => {
-      await invoke('pick_archive_batch', {
+      batchTags = await invoke<string[]>('pick_archive_batch', {
         scopeId,
         requestId: ++requestId,
         paths,
@@ -126,27 +129,23 @@
     });
   }
 
-  async function addTag() {
-    if (selected) {
-      await editTag(name, true);
-      return;
-    }
-    await perform(async () => {
-      const count = await invoke<number>('add_archive_batch_tag', { name });
-      onCatalogChange();
-      name = '';
-      message = `Tag applied to ${count.toLocaleString()} items.`;
-    });
-    await tick();
-    tagInput?.focus();
-  }
-
   async function editTag(tag: string, add: boolean) {
     await perform(async () => {
-      selected = await invoke<Item>('edit_tag', { name: tag, add });
+      if (selected) {
+        selected = await invoke<Item>('edit_tag', { name: tag, add });
+        message = add ? 'Tag added.' : 'Tag removed.';
+      } else {
+        batchTags = await invoke<string[]>('edit_archive_batch_tag', {
+          name: tag,
+          add,
+        });
+        const count = selectedPaths.length.toLocaleString();
+        message = add
+          ? `Tag applied to ${count} items.`
+          : 'Tag removed from the selection.';
+      }
       onCatalogChange();
       if (add) name = '';
-      message = add ? 'Tag added.' : 'Tag removed.';
     });
     await tick();
     tagInput?.focus();
@@ -207,10 +206,16 @@
       <h3>{selectedName ?? selected.path}</h3>
       <p class="path muted">{selected.path}</p>
     </div>
+  {:else if selectedPaths.length > 1}
+    <p aria-live="polite">
+      {selectedPaths.length.toLocaleString()} items selected
+    </p>
+  {/if}
 
-    {#if selected.tags.length}
+  {#if selectedPaths.length}
+    {#if tags.length}
       <ul class="chips" aria-label="Assigned tags" role="list">
-        {#each selected.tags as tag (tag)}
+        {#each tags as tag (tag)}
           <li class="chip">
             <span>{tag}</span>
             <button
@@ -228,17 +233,10 @@
     {:else}
       <p class="muted">No tags assigned.</p>
     {/if}
-  {:else if selectedPaths.length > 1}
-    <p aria-live="polite">
-      {selectedPaths.length.toLocaleString()} items selected
-    </p>
-  {/if}
-
-  {#if selectedPaths.length}
     <form
       onsubmit={(event) => {
         event.preventDefault();
-        if (name.trim()) void addTag();
+        if (name.trim()) void editTag(name, true);
       }}
     >
       <label for="tag-name">Tag name</label>
