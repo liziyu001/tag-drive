@@ -63,3 +63,19 @@ The archive shell and theme establish the layout. The selected-item panel and qu
 | Restyled forms interfere with keyboard input or IME composition            | Check Enter, Escape, focus return, and Japanese and Chinese composition in the built app.                                      |
 
 The review milestones are the archive shell, the complete tagging and search workspace, and the Windows parity run. No appearance questions remain open.
+
+## Tag search assistance
+
+Source specifications [capability map](../spec/search-assistance-capability-map.md), [scoped tag list](../spec/SPEC-scoped-tag-list.md), [graphical query builder](../spec/SPEC-graphical-query-builder.md), and [autocomplete](../spec/SPEC-query-autocomplete.md). The [implementation checklist](todo.md#tag-search-assistance) continues after the completed frontend redesign.
+
+1. **Graphical filter, Tasks 20–22.** Read the scoped tag list and show it in an isolated builder preview. Verify `+`, `|`, and `-` expressions against the existing Rust evaluator before connecting the picker to the live query field.
+2. **Bidirectional linkage, Tasks 23–24.** Parse drafts through the existing Rust query rules. Use `SearchPanel.svelte` as the owner of the shared expression, and route picker edits and text edits through that draft. Review one Search action and the current history and mount flow before adding suggestions.
+3. **Autocomplete, Tasks 25–27.** Find the term at the caret and suggest from the loaded tag list. Apply a suggestion as a text edit so the linkage proven at checkpoint 2 handles it. Finish with the Windows archive workflow.
+
+Keep the catalog and parser as the authorities for item eligibility and query semantics. Read the tag list with the same scope bounds and reconciliation state as search. In particular, the existing unavailable-item table is connection-local, so a fresh catalog connection needs reconciliation before it can determine which tags are searchable. Use a shared term formatter for the builder and autocomplete, with expressions tested against the existing parser.
+
+| Risk                                                          | Mitigation                                                                                                                                             |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An older tag list or parse response overwrites current state  | Check the scope and request revision before applying results. Test stale scope and draft responses separately.                                         |
+| A partial input or graphical edit changes the query's meaning | Preserve raw text while typing and while it is invalid. Verify literal quoting, tags in multiple groups, and an empty query before linking the picker. |
+| Autocomplete intercepts Search or IME keys                    | Verify keyboard behavior with linkage alone first. Add suggestions as a distinct later slice and test that accepting one never submits the form.       |
