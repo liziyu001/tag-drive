@@ -124,7 +124,7 @@ fn walk(root: &Path, mut visit: impl FnMut(&Path, bool) -> Result<()>) -> Result
     Ok(report)
 }
 
-fn is_link(metadata: &Metadata) -> bool {
+pub(crate) fn is_link(metadata: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

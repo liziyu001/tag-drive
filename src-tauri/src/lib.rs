@@ -1,3 +1,4 @@
+mod archive_picker;
 mod catalog;
 #[cfg(windows)]
 mod desktop_mount;
@@ -19,12 +20,14 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Default)]
 struct Session {
     scope: Option<Scope>,
+    scope_id: u64,
     selected: Option<(PathBuf, Option<Vec<u8>>)>,
 }
 
 #[derive(Serialize)]
 struct OpenDirectory {
     path: String,
+    scope_id: u64,
     scan: Scan,
 }
 
@@ -96,17 +99,46 @@ async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDire
         };
         let Some(path) = path else { return Ok(None) };
         let scope = Scope::open(&path)?;
-        let result = OpenDirectory {
-            path: display_path(scope.path()),
-            scan: scope.scan()?,
-        };
+        let path = display_path(scope.path());
+        let scan = scope.scan()?;
         catalog(&app)?.reconcile(&scope)?;
         let state = app.state::<Mutex<Session>>();
-        *state.lock().map_err(error)? = Session {
-            scope: Some(scope),
-            selected: None,
+        let mut session = state.lock().map_err(error)?;
+        session.scope_id += 1;
+        session.scope = Some(scope);
+        session.selected = None;
+        Ok(Some(OpenDirectory {
+            path,
+            scan,
+            scope_id: session.scope_id,
+        }))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_archive_children(
+    app: AppHandle,
+    scope_id: u64,
+    path: String,
+) -> Result<Vec<archive_picker::ArchiveEntry>> {
+    background(move || {
+        let state = app.state::<Mutex<Session>>();
+        let scope = {
+            let session = state.lock().map_err(error)?;
+            if session.scope_id != scope_id {
+                return Err("The opened directory changed.".into());
+            }
+            session
+                .scope
+                .clone()
+                .ok_or("Open an archive directory first.")?
         };
-        Ok(Some(result))
+        let entries = archive_picker::list(&scope, Path::new(&path))?;
+        if state.lock().map_err(error)?.scope_id != scope_id {
+            return Err("The opened directory changed.".into());
+        }
+        Ok(entries)
     })
     .await
 }
@@ -260,6 +292,7 @@ pub fn run() {
     builder
         .invoke_handler(tauri::generate_handler![
             open_directory,
+            list_archive_children,
             pick_item,
             edit_tag,
             recursive_apply,
