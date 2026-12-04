@@ -1,6 +1,6 @@
 # Spec Delta: Graphical query builder — V1
 
-Status: proposed
+Status: implemented
 
 Source [approved interaction and checkpoint order](search-assistance-capability-map.md) and [current search behavior](SPEC-frontend-redesign.md#acceptance-checks).
 

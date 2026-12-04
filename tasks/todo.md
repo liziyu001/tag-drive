@@ -196,76 +196,76 @@ Follow the [approved design](../spec/search-assistance-capability-map.md#approve
 
 ### 20. Fetch tags for the opened directory
 
-- [ ] **Deliverable** — Expose tag names and counts for the current Tauri session scope using the existing SQLite catalog.
-- [ ] **Acceptance** — Count direct assignments on searchable files and folders, including the opened folder itself. Exclude tags found only outside the scope or on unavailable items. Keep distinct spellings and letter case.
-- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib scoped_tag_list --locked`. Cover sibling scopes, unavailable records, mixed-language names, and removal of the last eligible assignment.
+- [x] **Deliverable** — Expose tag names and counts for the current Tauri session scope using the existing SQLite catalog.
+- [x] **Acceptance** — Count direct assignments on searchable files and folders, including the opened folder itself. Exclude tags found only outside the scope or on unavailable items. Keep distinct spellings and letter case.
+- [x] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib scoped_tag_list --locked`. Cover sibling scopes, unavailable records, mixed-language names, and removal of the last eligible assignment.
 
 **Depends on** the existing catalog and scope commands. **Medium** — `src-tauri/src/catalog.rs`, catalog tests, and `src-tauri/src/lib.rs`.
 
 ### 21. Format graphical tag terms
 
-- [ ] **Deliverable** — Format tag terms and expressions from the three groups using the current query grammar.
-- [ ] **Acceptance** — Keep exact names, preserve a tag in multiple groups, and emit the blank query when all groups are empty. Round-trip spaces, commas, leading operators, quotes, backslashes, and mixed-language names through the existing parser.
-- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`. Compare the result sets for a generated expression and its typed equivalent.
+- [x] **Deliverable** — Format tag terms and expressions from the three groups using the current query grammar.
+- [x] **Acceptance** — Keep exact names, preserve a tag in multiple groups, and emit the blank query when all groups are empty. Round-trip spaces, commas, leading operators, quotes, backslashes, and mixed-language names through the existing parser.
+- [x] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`. Compare the result sets for a generated expression and its typed equivalent.
 
 **Depends on** the existing query parser and evaluator. **Small** — `src-tauri/src/tag_search.rs` and its tests.
 
 ### 22. Preview the graphical filter in isolation
 
-- [ ] **Deliverable** — Show the scoped tag list and counts in an isolated picker preview. Let users select **Require all**, **Match any**, or **Exclude**, add tags, and remove chips.
-- [ ] **Acceptance** — Generate the expected expression for each group, show an empty list separately from an error, and keep selection usable by keyboard. Evaluate the generated expression against the archive fixture before wiring the picker to the text field.
-- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Confirm that requiring `film`, matching either `rare` or `修復版`, and excluding `duplicate` returns the expected items.
+- [x] **Deliverable** — Show the scoped tag list and counts in an isolated picker preview. Let users select **Require all**, **Match any**, or **Exclude**, add tags, and remove chips.
+- [x] **Acceptance** — Generate the expected expression for each group, show an empty list separately from an error, and keep selection usable by keyboard. Evaluate the generated expression against the archive fixture before wiring the picker to the text field.
+- [x] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Confirm that requiring `film`, matching either `rare` or `修復版`, and excluding `duplicate` returns the expected items.
 
 **Depends on** Tasks 20 and 21. **Medium** — the picker, scoped-tag-list loader, preview entry point, and any formatter command.
 
 ### Checkpoint 1 — Graphical filter
 
-- [ ] Review an isolated picker backed by real scoped tags. Compare generated and typed query results for the same fixture before starting linkage.
+- [x] Review an isolated picker backed by real scoped tags. Compare generated and typed query results for the same fixture before starting linkage.
 
 ### 23. Parse drafts for the picker
 
-- [ ] **Deliverable** — Expose a side-effect-free draft parser through the existing Tauri command boundary and reuse the formatter from the graphical filter.
-- [ ] **Acceptance** — Return groups for valid text and a parse error for unfinished or invalid text, using the same parser as Search. Parsing alone leaves history and the catalog untouched.
-- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`. Cover valid, invalid, and blank text and round-trip grouped expressions.
+- [x] **Deliverable** — Expose a side-effect-free draft parser through the existing Tauri command boundary and reuse the formatter from the graphical filter.
+- [x] **Acceptance** — Return groups for valid text and a parse error for unfinished or invalid text, using the same parser as Search. Parsing alone leaves history and the catalog untouched.
+- [x] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`. Cover valid, invalid, and blank text and round-trip grouped expressions.
 
 **Depends on** checkpoint 1. **Medium** — `src-tauri/src/tag_search.rs`, `src-tauri/src/lib.rs`, and focused parser tests.
 
 ### 24. Link the picker to the search field
 
-- [ ] **Deliverable** — Use one draft and one Search action. Connect chip changes, text edits, and history actions to that draft. Refresh scoped tags after archive changes, tag mutations, and actions that reconcile the catalog.
-- [ ] **Acceptance** — Edits reflect in both controls. Preserve typed text during parsing, ignore stale replies, and pause picker edits while the draft is invalid. Keep tags missing from the scoped list visible and removable in a valid draft.
-- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Exercise an invalid draft and recovery, out-of-order responses, a scope switch, picker-to-text-to-picker edits, history, and one explicit Search followed by a mount.
+- [x] **Deliverable** — Use one draft and one Search action. Connect chip changes, text edits, and history actions to that draft. Refresh scoped tags after archive changes, tag mutations, and actions that reconcile the catalog.
+- [x] **Acceptance** — Edits reflect in both controls. Preserve typed text during parsing, ignore stale replies, and pause picker edits while the draft is invalid. Keep tags missing from the scoped list visible and removable in a valid draft.
+- [x] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Exercise an invalid draft and recovery, out-of-order responses, a scope switch, picker-to-text-to-picker edits, history, and one explicit Search followed by a mount.
 
 **Depends on** Tasks 22 and 23. **Medium** — `src/SearchPanel.svelte`, the picker and tag-list loader, `src/App.svelte`, and `src/SelectedItem.svelte`.
 
 ### Checkpoint 2 — Bidirectional linkage
 
-- [ ] Review the live linked search before autocomplete work begins. Confirm that draft edits leave history alone, a single Search runs the shared expression, and history reruns and mounts still work in the active scope.
+- [x] Review the live linked search before autocomplete work begins. Confirm that draft edits leave history alone, a single Search runs the shared expression, and history reruns and mounts still work in the active scope.
 
 ### 25. Find suggestions for the term at the caret
 
-- [ ] **Deliverable** — Identify the edited tag name and filter the loaded scoped list.
-- [ ] **Acceptance** — Offer suggestions after each operator, for a bare term, and inside a partial quoted term, including in the middle of a query. Handle English, Japanese, and Chinese names without a catalog request per keystroke.
-- [ ] **Verify** — Run `npm.cmd run check` and `node --test src/queryAutocomplete.test.ts` for term boundaries, quoting, and caret offsets. Include a Unicode tag containing a supplementary character.
+- [x] **Deliverable** — Identify the edited tag name and filter the loaded scoped list.
+- [x] **Acceptance** — Offer suggestions after each operator, for a bare term, and inside a partial quoted term, including in the middle of a query. Handle English, Japanese, and Chinese names without a catalog request per keystroke.
+- [x] **Verify** — Run `npm.cmd run check` and `node --test src/queryAutocomplete.test.mjs` for term boundaries, quoting, and caret offsets. Include a Unicode tag containing a supplementary character.
 
-**Depends on** checkpoint 2. **Small** — `src/queryAutocomplete.ts` and `src/queryAutocomplete.test.ts`.
+**Depends on** checkpoint 2. **Small** — `src/queryAutocomplete.ts` and `src/queryAutocomplete.test.mjs`.
 
 ### 26. Connect suggestions to the shared draft
 
-- [ ] **Deliverable** — Show suggestions in the query field and apply the chosen tag through the verified text-to-picker linkage.
-- [ ] **Acceptance** — Keep the operator and surrounding terms. Arrow keys navigate, Enter accepts the highlighted suggestion without running Search, and Escape dismisses the list. IME candidate selection takes priority.
-- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Accept and dismiss suggestions with the keyboard. Check the resulting text, caret, group, and history after a separate Search.
+- [x] **Deliverable** — Show suggestions in the query field and apply the chosen tag through the verified text-to-picker linkage.
+- [x] **Acceptance** — Keep the operator and surrounding terms. Arrow keys navigate, Enter accepts the highlighted suggestion without running Search, and Escape dismisses the list. IME candidate selection takes priority.
+- [x] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `npm.cmd run tauri dev`. Accept and dismiss suggestions with the keyboard. Check the resulting text, caret, group, and history after a separate Search.
 
 **Depends on** Task 25. **Medium** — `src/SearchPanel.svelte`, the autocomplete component and helper, and `src/input.ts` if needed.
 
 ### 27. Verify the combined search on Windows
 
-- [ ] **Deliverable** — Exercise the three stages together in the built desktop app and document how to use the picker and autocomplete.
-- [ ] **Acceptance** — Pass the scoped-tag, grouping, linkage, keyboard, and IME checks. Rerun and mount a search from history in the current archive.
-- [ ] **Verify** — Run the [checkpoint commands](plan.md#verification-commands) and the [Windows archive smoke test](windows-smoke.md) with a mixed-language query built through both controls.
+- [x] **Deliverable** — Exercise the three stages together in the built desktop app and document how to use the picker and autocomplete.
+- [x] **Acceptance** — Pass the scoped-tag, grouping, linkage, keyboard, and IME checks. Rerun and mount a search from history in the current archive.
+- [x] **Verify** — Run the [checkpoint commands](plan.md#verification-commands) and the [Windows archive smoke test](windows-smoke.md) with a mixed-language query built through both controls.
 
 **Depends on** Task 26. **Small** — `README.md` and `tasks/windows-smoke.md`.
 
 ### Checkpoint 3 — Autocomplete
 
-- [ ] Review the combined search in the Windows build. Confirm that suggestions work with the already verified linkage and that accepting a suggestion never starts a search.
+- [x] Review the combined search in the Windows build. Confirm that suggestions work with the already verified linkage and that accepting a suggestion never starts a search.

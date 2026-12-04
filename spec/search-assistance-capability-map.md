@@ -1,6 +1,6 @@
 # Capability Map: Tag search assistance
 
-Status: approved
+Status: implemented
 
 Make tags in the opened archive easy to discover and reuse. Keep the [existing tag query rules](capability-map.md#confirmed-behavior) and [desktop search and history workflow](SPEC-frontend-redesign.md#acceptance-checks).
 

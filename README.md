@@ -66,6 +66,10 @@ Open an archive directory and enter a query under **Search tags**. Search includ
 
 Use spaces or commas between terms. Quote names containing spaces, commas, or query symbols at the start. Inside double quotes, use `\"` for a literal quote and `\\` for a literal backslash. All `|` terms share one any-of group.
 
+Open **Build query** to choose **Require all**, **Match any**, or **Exclude**, then select a tag. The list shows direct tag assignments on searchable items in the opened directory, including its descendants. The numbers count items in that scope. Picking a tag or removing a chip updates the text field. A valid text edit updates the groups.
+
+When suggestions appear in the text field, use the arrow keys to highlight one and **Enter** to accept it. Accepting a suggestion fills only the term at the caret. Press **Enter** again or choose **Search** to run the query. **Escape** dismisses suggestions and keeps the draft.
+
 **Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Open the row's **Actions** menu (…) and choose **Edit**, change the expression, and press **Search** to save it. **Delete** in that menu removes the history entry.
 
 **Mount** reevaluates the history entry in the currently opened directory. You can keep one search mounted at a time.

@@ -95,8 +95,16 @@ Both manifest comparisons should produce no output. The archive path printed by 
 - Test Japanese and Chinese composition in **Tag name** and **Tag query**. Finish composing a phrase, verify the current action has not run, then submit it. Cancel a native picker while an item is selected and confirm its tags remain visible.
 - With a search mounted, open a different archive directory. Verify the strip still shows the source and query for the active mount. Unmount before mounting a query in the new directory.
 
+## Search assistance checks
+
+- With the fixture tags assigned, open **Build query**. Put `珍藏` in **Require all** and `除外` in **Exclude**. Verify the text becomes `+珍藏 -除外` and Search still reports **2 matches**. Move between the groups by editing the text and verify they reflect the same query.
+- Type `+珍 -除外` and place the caret after `珍`. Highlight `珍藏` and press **Enter**. Verify the rest of the expression stays intact, the required chip updates, and history updates only after the next explicit Search. Test a partial quoted term and Japanese and Chinese IME composition as well.
+- Open a narrower archive directory or remove a tag's last assignment. Verify the scoped tag list refreshes. A typed or remembered term outside that list should still appear in its group and remain removable.
+
 ## Verification result
 
 On 2026-12-04, the Windows debug build passed this fixture with Explorer, WinFsp, and FFplay. The player clock advanced during playback, jumped forward to about 25 seconds and back to about 11 seconds, and continued after both seeks. The mounted write failed, both manifest comparisons passed, and normal exit released the drive letter.
 
 The redesigned frontend passed the same workflow. Additional checks covered picker cancellation, tag removal, recursive apply, fingerprinting, keyboard history controls, accessible names, and Japanese and Chinese composition through the Windows WebView. The test changed archive scope while a drive was mounted, verified the original scope stayed visible, then remounted in the new scope. WebView emulation exercised 1040 × 700, 800 × 600, and the smaller viewport at 125% scaling, with light, dark, and forced-colors rendering.
+
+Search assistance passed three separate Windows checks. The isolated picker produced the expected matches with all three groups. The linked build preserved unfinished text, refreshed counts after tag edits and archive switches, and retained history and mounting. The autocomplete build replaced a term in the middle of a query, handled quoted names and Japanese and Chinese WebView composition, and executed one search after a separate Enter. The result mounted in Explorer, played and sought in FFplay, and released its drive letter on exit. The source manifest matched after the run.

@@ -1,6 +1,6 @@
 # Spec Delta: Scoped tag list — V1
 
-Status: proposed
+Status: implemented
 
 Source [tag search assistance capability map](search-assistance-capability-map.md) and [catalog and search rules](capability-map.md#confirmed-behavior).
 

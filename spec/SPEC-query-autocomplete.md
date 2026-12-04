@@ -1,6 +1,6 @@
 # Spec Delta: Tag query autocomplete — V1
 
-Status: proposed
+Status: implemented
 
 Source [tag search assistance capability map](search-assistance-capability-map.md) and [graphical query builder](SPEC-graphical-query-builder.md).
 
@@ -16,4 +16,4 @@ Help users type exact scoped tag names without interrupting the combined text an
 
 ## Verification
 
-Verify with the linked builder active in `npm.cmd run tauri dev`. Accept a suggestion after each operator, within a quoted term, and in the middle of a multi-term expression. Check that the surrounding terms, cursor, and groups update correctly. Exercise Japanese and Chinese composition, dismissing suggestions, and pressing Enter again to run one Search. Run `npm.cmd run check`, `npm.cmd run lint`, and the existing Rust query tests with `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`.
+Verify with the linked builder active in `npm.cmd run tauri dev`. Accept a suggestion after each operator, within a quoted term, and in the middle of a multi-term expression. Check that the surrounding terms, cursor, and groups update correctly. Exercise Japanese and Chinese composition, dismissing suggestions, and pressing Enter again to run one Search. Run `node --test src/queryAutocomplete.test.mjs`, `npm.cmd run check`, `npm.cmd run lint`, and `cargo test --manifest-path src-tauri/Cargo.toml --lib tag_search --locked`.
