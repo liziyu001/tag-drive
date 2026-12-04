@@ -2,7 +2,8 @@
   import { invoke, isTauri } from '@tauri-apps/api/core';
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import HardDrive from '@lucide/svelte/icons/hard-drive';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import MountStrip, { type MountInfo } from './MountStrip.svelte';
   import SelectedItem from './SelectedItem.svelte';
   import SearchPanel from './SearchPanel.svelte';
   import './app.css';
@@ -17,9 +18,14 @@
   let itemBusy = $state(false);
   let searchBusy = $state(false);
   let issue = $state('');
+  let mounted = $state<MountInfo | null>(null);
+  let mountReady = $state(false);
+  let mountPending = $state('');
+  let mountIssue = $state('');
+  const locked = $derived(busy || itemBusy || searchBusy || !!mountPending);
 
   async function act(operation: () => Promise<void>) {
-    if (busy || itemBusy || searchBusy) return;
+    if (locked) return;
     busy = true;
     issue = '';
     try {
@@ -31,18 +37,87 @@
     }
   }
 
-  function openDirectory(startup = false) {
-    return act(async () => {
+  async function openDirectory(startup = false) {
+    let openedDirectory = false;
+    await act(async () => {
       const opened = await invoke<OpenDirectory | null>('open_directory', {
         startup,
       });
       if (!opened) return;
       directory = opened;
+      openedDirectory = true;
     });
+    if (startup) return;
+    await tick();
+    document
+      .getElementById(openedDirectory ? 'search-heading' : 'open-directory')
+      ?.focus();
+  }
+
+  async function refreshMount() {
+    try {
+      mounted = await invoke<MountInfo | null>('get_mount_info');
+    } catch (error) {
+      mountIssue = String(error);
+    } finally {
+      mountReady = true;
+    }
+  }
+
+  async function manageMount(
+    pending: string,
+    operation: () => Promise<void>,
+    target: string,
+  ) {
+    if (locked || !mountReady) return;
+    mountPending = pending;
+    mountIssue = '';
+    try {
+      await operation();
+    } catch (error) {
+      mountIssue = String(error);
+    } finally {
+      mountPending = '';
+    }
+    await tick();
+    document.getElementById(mountIssue ? 'mount-error' : target)?.focus();
+  }
+
+  function startMount(expression: string) {
+    return manageMount(
+      'Mounting search…',
+      async () => {
+        mounted = await invoke<MountInfo>('start_mount', { expression });
+      },
+      'open-mount',
+    );
+  }
+
+  function openExplorer() {
+    return manageMount(
+      'Opening Explorer…',
+      async () => {
+        await invoke('open_mount');
+      },
+      'open-mount',
+    );
+  }
+
+  function unmount() {
+    return manageMount(
+      'Unmounting search…',
+      async () => {
+        await invoke('unmount_search');
+        mounted = null;
+      },
+      'tag-query',
+    );
   }
 
   onMount(() => {
-    if (desktop) void openDirectory(true);
+    if (!desktop) return;
+    void refreshMount();
+    void openDirectory(true);
   });
 </script>
 
@@ -68,8 +143,9 @@
       </div>
     {/if}
     <button
+      id="open-directory"
       class="btn app-button {directory ? '' : 'primary'}"
-      disabled={!desktop || busy || itemBusy || searchBusy}
+      disabled={!desktop || locked}
       onclick={() => openDirectory()}
     >
       <FolderOpen size={18} aria-hidden="true" /> Open directory
@@ -78,6 +154,18 @@
 </header>
 
 <main class="workspace-shell">
+  {#if desktop}
+    <MountStrip
+      {mounted}
+      disabled={locked}
+      pending={mountPending}
+      issue={mountIssue}
+      onOpen={openExplorer}
+      onUnmount={unmount}
+    />
+    <p class="feedback" role="status">{busy ? 'Opening directory…' : ''}</p>
+    {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
+  {/if}
   {#if !desktop}
     <section class="panel welcome" aria-labelledby="welcome-title">
       <h2 id="welcome-title">Open an archive</h2>
@@ -88,9 +176,17 @@
     </section>
   {:else if directory}
     {#key directory}
-      <SearchPanel disabled={busy || itemBusy} bind:busy={searchBusy}>
+      <SearchPanel
+        disabled={busy || itemBusy || !!mountPending}
+        bind:busy={searchBusy}
+        mountUnavailable={!mountReady || mounted !== null}
+        onMountSearch={startMount}
+      >
         {#snippet itemPanel()}
-          <SelectedItem disabled={busy || searchBusy} bind:busy={itemBusy} />
+          <SelectedItem
+            disabled={busy || searchBusy || !!mountPending}
+            bind:busy={itemBusy}
+          />
         {/snippet}
       </SearchPanel>
     {/key}
@@ -103,9 +199,6 @@
       <p>Choose a directory to tag files and mount searches in Explorer.</p>
     </section>
   {/if}
-
-  <p class="feedback" role="status">{busy ? 'Opening directory…' : ''}</p>
-  {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
 </main>
 
 <style>

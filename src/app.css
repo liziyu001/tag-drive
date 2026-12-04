@@ -134,6 +134,7 @@ input {
   .workspace {
     grid-template-areas: 'query item' 'history item';
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
   }
 }
 
@@ -235,4 +236,21 @@ label {
 
 .history-menu-item.delete {
   color: var(--app-danger);
+}
+
+@media (forced-colors: active) {
+  :root {
+    --app-border: CanvasText;
+    --app-input-border: ButtonText;
+    --app-focus: Highlight;
+  }
+
+  .btn.app-button.ghost,
+  .chip-remove {
+    border: 1px solid ButtonText;
+  }
+
+  .history-menu-item[data-highlighted] {
+    outline-color: Highlight;
+  }
 }

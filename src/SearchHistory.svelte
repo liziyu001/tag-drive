@@ -16,7 +16,7 @@
     loading,
     onRun,
     onMountSearch,
-    mounted,
+    mountUnavailable,
     onEdit,
     onDelete,
   }: {
@@ -25,7 +25,7 @@
     loading: boolean;
     onRun: (entry: HistoryEntry) => void;
     onMountSearch: (entry: HistoryEntry) => void;
-    mounted: boolean;
+    mountUnavailable: boolean;
     onEdit: (entry: HistoryEntry) => void;
     onDelete: (entry: HistoryEntry) => void;
   } = $props();
@@ -55,7 +55,7 @@
             <button
               type="button"
               class="btn app-button"
-              disabled={disabled || mounted}
+              disabled={disabled || mountUnavailable}
               aria-label={`Mount ${query}`}
               onclick={() => onMountSearch(entry)}
             >
@@ -133,6 +133,9 @@
   code {
     flex: 1 1 10rem;
     min-width: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--app-text);
     font: 0.9375rem / 1.5 var(--app-mono);
     overflow-wrap: anywhere;
   }

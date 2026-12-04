@@ -8,15 +8,21 @@
   let {
     disabled,
     itemPanel,
+    mountUnavailable,
+    onMountSearch,
     busy = $bindable(false),
-  }: { disabled: boolean; itemPanel: Snippet; busy?: boolean } = $props();
+  }: {
+    disabled: boolean;
+    itemPanel: Snippet;
+    mountUnavailable: boolean;
+    onMountSearch: (expression: string) => void;
+    busy?: boolean;
+  } = $props();
   let expression = $state('');
   let count = $state<number | null>(null);
   let issue = $state('');
   let history = $state<HistoryEntry[]>([]);
   let loading = $state(true);
-  type MountInfo = { root: string; directory: string; expression: string };
-  let mounted = $state<MountInfo | null>(null);
   let editId = $state<number | null>(null);
   let queryInput = $state<HTMLInputElement>();
 
@@ -80,32 +86,10 @@
     queryInput?.focus();
   }
 
-  function mountPast(entry: HistoryEntry) {
-    return perform(async () => {
-      mounted = await invoke<MountInfo>('start_mount', {
-        expression: entry.expression,
-      });
-    });
-  }
-
-  function openExplorer() {
-    return perform(async () => {
-      await invoke('open_mount');
-    });
-  }
-
-  function unmount() {
-    return perform(async () => {
-      await invoke('unmount_search');
-      mounted = null;
-    });
-  }
-
   onMount(() => {
     void (async () => {
       try {
         await refreshHistory();
-        mounted = await invoke<MountInfo | null>('get_mount_info');
       } catch (error) {
         issue = String(error);
       } finally {
@@ -122,7 +106,7 @@
     aria-labelledby="search-heading"
   >
     <div class="search-heading">
-      <h2 id="search-heading">Search tags</h2>
+      <h2 id="search-heading" tabindex="-1">Search tags</h2>
       <details>
         <summary>Query help</summary>
         <p>
@@ -182,33 +166,6 @@
         {count === 1 ? 'match' : 'matches'}.{/if}
     </p>
     {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
-    {#if mounted}
-      <div class="notice mount" aria-label="Mounted search">
-        <p>
-          <strong>{mounted.root}</strong>
-          <code>{mounted.expression || 'All tracked items'}</code>
-        </p>
-        <p>{mounted.directory}</p>
-        <div class="action-row">
-          <button
-            type="button"
-            class="btn app-button"
-            disabled={disabled || busy}
-            onclick={openExplorer}
-          >
-            Open in Explorer
-          </button>
-          <button
-            type="button"
-            class="btn app-button"
-            disabled={disabled || busy}
-            onclick={unmount}
-          >
-            Unmount
-          </button>
-        </div>
-      </div>
-    {/if}
   </section>
   {@render itemPanel()}
   <SearchHistory
@@ -216,8 +173,8 @@
     disabled={disabled || busy || loading}
     {loading}
     onRun={runPast}
-    onMountSearch={mountPast}
-    mounted={mounted !== null}
+    onMountSearch={(entry) => onMountSearch(entry.expression)}
+    {mountUnavailable}
     onEdit={beginEdit}
     onDelete={deletePast}
   />
