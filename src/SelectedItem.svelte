@@ -1,0 +1,267 @@
+<script lang="ts">
+  import { invoke } from '@tauri-apps/api/core';
+  import File from '@lucide/svelte/icons/file';
+  import Folder from '@lucide/svelte/icons/folder';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import Fingerprint from '@lucide/svelte/icons/fingerprint';
+  import Plus from '@lucide/svelte/icons/plus';
+  import X from '@lucide/svelte/icons/x';
+  import { tick } from 'svelte';
+  import { protectComposition } from './input';
+
+  type Item = { path: string; folder: boolean; tags: string[] };
+  type Selection = 'file' | 'folder' | 'openedDirectory';
+
+  let {
+    disabled,
+    busy = $bindable(false),
+  }: { disabled: boolean; busy?: boolean } = $props();
+  let selected = $state<Item | null>(null);
+  let name = $state('');
+  let message = $state('');
+  let issue = $state('');
+  let tagInput: HTMLInputElement;
+  const unavailable = $derived(disabled || busy);
+  const selectedName = $derived(
+    selected?.path.split(/[\\/]/).filter(Boolean).at(-1),
+  );
+
+  async function perform(operation: () => Promise<void>) {
+    if (unavailable) return;
+    busy = true;
+    message = '';
+    issue = '';
+    try {
+      await operation();
+    } catch (error) {
+      issue = String(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function pick(selection: Selection, trigger: HTMLButtonElement) {
+    let changed = false;
+    await perform(async () => {
+      const item = await invoke<Item | null>('pick_item', { selection });
+      if (!item) return;
+      selected = item;
+      name = '';
+      changed = true;
+    });
+    await tick();
+    if (changed) tagInput?.focus();
+    else trigger.focus();
+  }
+
+  async function editTag(tag: string, add: boolean) {
+    await perform(async () => {
+      selected = await invoke<Item>('edit_tag', { name: tag, add });
+      if (add) name = '';
+      message = add ? 'Tag added.' : 'Tag removed.';
+    });
+    await tick();
+    tagInput?.focus();
+  }
+
+  async function applyRecursively() {
+    await perform(async () => {
+      const result = await invoke<{ selected: Item; count: number }>(
+        'recursive_apply',
+        { name },
+      );
+      selected = result.selected;
+      name = '';
+      message = `Tagged ${result.count.toLocaleString()} ${result.count === 1 ? 'item' : 'items'}.`;
+    });
+    await tick();
+    tagInput?.focus();
+  }
+
+  function saveFingerprint() {
+    return perform(async () => {
+      await invoke('save_recovery_fingerprint');
+      message = 'Recovery fingerprint saved.';
+    });
+  }
+</script>
+
+<section class="panel item-panel" aria-labelledby="tags-heading">
+  <h2 id="tags-heading">Selected item</h2>
+  <div class="action-row">
+    <button
+      class="btn app-button"
+      disabled={unavailable}
+      onclick={(event) => pick('file', event.currentTarget)}
+    >
+      <File size={17} aria-hidden="true" /> Select file
+    </button>
+    <button
+      class="btn app-button"
+      disabled={unavailable}
+      onclick={(event) => pick('folder', event.currentTarget)}
+    >
+      <Folder size={17} aria-hidden="true" /> Select folder
+    </button>
+    <button
+      class="btn app-button ghost"
+      disabled={unavailable}
+      onclick={(event) => pick('openedDirectory', event.currentTarget)}
+    >
+      <FolderOpen size={17} aria-hidden="true" /> Select opened folder
+    </button>
+  </div>
+
+  {#if selected}
+    <div class="item-summary">
+      <div class="item-kind">
+        {#if selected.folder}<Folder size={17} aria-hidden="true" />{:else}<File
+            size={17}
+            aria-hidden="true"
+          />{/if}
+        {selected.folder ? 'Folder' : 'File'}
+      </div>
+      <h3>{selectedName ?? selected.path}</h3>
+      <p class="path muted">{selected.path}</p>
+    </div>
+
+    {#if selected.tags.length}
+      <ul class="chips" aria-label="Assigned tags" role="list">
+        {#each selected.tags as tag (tag)}
+          <li class="chip">
+            <span>{tag}</span>
+            <button
+              type="button"
+              class="chip-remove"
+              disabled={unavailable}
+              aria-label={`Remove ${tag}`}
+              onclick={() => editTag(tag, false)}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p class="muted">No tags assigned.</p>
+    {/if}
+    <form
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (name.trim()) void editTag(name, true);
+      }}
+    >
+      <label for="tag-name">Tag name</label>
+      <div class="field-row">
+        <input
+          id="tag-name"
+          class="app-input"
+          bind:this={tagInput}
+          bind:value={name}
+          disabled={unavailable}
+          onkeydown={protectComposition}
+        />
+        <button
+          type="submit"
+          class="btn app-button primary"
+          disabled={unavailable || !name.trim()}
+        >
+          <Plus size={17} aria-hidden="true" /> Add tag
+        </button>
+      </div>
+    </form>
+    {#if selected.folder}
+      <div>
+        <button
+          type="button"
+          class="btn app-button"
+          disabled={unavailable || !name.trim()}
+          onclick={applyRecursively}
+        >
+          Recursive apply
+        </button>
+      </div>
+    {:else}
+      <div>
+        <button
+          type="button"
+          class="btn app-button"
+          disabled={unavailable}
+          onclick={saveFingerprint}
+        >
+          <Fingerprint size={18} aria-hidden="true" /> Save recovery fingerprint
+        </button>
+      </div>
+    {/if}
+  {:else}
+    <p class="muted">Select a file or folder to manage its tags.</p>
+  {/if}
+
+  <p class="feedback" role="status">{busy ? 'Working…' : message}</p>
+  {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
+</section>
+
+<style>
+  .item-panel {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .item-summary {
+    min-width: 0;
+    padding: 0.875rem;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: var(--app-muted-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .item-kind {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    margin-bottom: 0.25rem;
+    color: var(--app-muted);
+    font-size: 0.875rem;
+  }
+
+  h3 {
+    font-weight: 700;
+  }
+
+  .path {
+    font-size: 0.875rem;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    padding-inline-start: 0.75rem;
+    border: 1px solid var(--app-border);
+    border-radius: var(--app-radius);
+    background: var(--app-tint);
+    overflow-wrap: anywhere;
+  }
+
+  .chip-remove {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2rem;
+    min-height: 2rem;
+    border-radius: var(--app-radius);
+    color: var(--app-accent);
+  }
+
+  .chip-remove:hover:not(:disabled) {
+    background: var(--app-muted-surface);
+  }
+</style>

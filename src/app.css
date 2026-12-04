@@ -152,3 +152,51 @@ input {
 .muted {
   color: var(--app-muted);
 }
+
+.action-row,
+.field-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.field-row {
+  margin-top: 0.375rem;
+}
+
+.app-input {
+  flex: 1 1 9rem;
+  min-width: 0;
+  min-height: var(--app-control);
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--app-input-border);
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  color: var(--app-text);
+}
+
+label {
+  font-weight: 600;
+}
+
+.feedback:empty {
+  display: none;
+}
+
+.feedback {
+  color: var(--app-muted);
+}
+
+.notice {
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius);
+  overflow-wrap: anywhere;
+}
+
+.notice.error {
+  border-color: var(--app-error-border);
+  background: var(--app-error-bg);
+  color: var(--app-danger);
+}
