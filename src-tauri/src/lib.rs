@@ -21,7 +21,29 @@ use tauri_plugin_dialog::DialogExt;
 struct Session {
     scope: Option<Scope>,
     scope_id: u64,
+    selection_request: u64,
     selected: Option<(PathBuf, Option<Vec<u8>>)>,
+}
+
+impl Session {
+    fn begin_selection(&mut self, scope_id: u64, request_id: u64) -> Result<Scope> {
+        if self.scope_id != scope_id || request_id <= self.selection_request {
+            return Err("The selection changed. Choose the item again.".into());
+        }
+        let scope = self
+            .scope
+            .clone()
+            .ok_or("Open an archive directory first.")?;
+        self.selection_request = request_id;
+        Ok(scope)
+    }
+
+    fn check_selection(&self, scope_id: u64, request_id: u64) -> Result<()> {
+        if self.scope_id != scope_id || self.selection_request != request_id {
+            return Err("The selection changed. Choose the item again.".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -36,6 +58,7 @@ struct SelectedItem {
     path: String,
     folder: bool,
     tags: Vec<String>,
+    ancestors: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -45,21 +68,30 @@ struct RecursiveResult {
 }
 
 impl SelectedItem {
-    fn new(item: Item, tags: Vec<String>) -> Self {
+    fn new(scope: &Scope, item: Item, tags: Vec<String>) -> Self {
+        let mut ancestors: Vec<_> = item
+            .path
+            .ancestors()
+            .skip(1)
+            .take_while(|path| path.starts_with(scope.path()))
+            .map(display_path)
+            .collect();
+        ancestors.reverse();
         Self {
             path: display_path(&item.path),
             folder: item.folder,
             tags,
+            ancestors,
         }
     }
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase")]
 enum Selection {
     File,
     Folder,
-    OpenedDirectory,
+    Path { path: String },
 }
 
 fn display_path(path: &Path) -> String {
@@ -105,6 +137,7 @@ async fn open_directory(app: AppHandle, startup: bool) -> Result<Option<OpenDire
         let state = app.state::<Mutex<Session>>();
         let mut session = state.lock().map_err(error)?;
         session.scope_id += 1;
+        session.selection_request = 0;
         session.scope = Some(scope);
         session.selected = None;
         Ok(Some(OpenDirectory {
@@ -144,18 +177,25 @@ async fn list_archive_children(
 }
 
 #[tauri::command]
-async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<SelectedItem>> {
+async fn pick_item(
+    app: AppHandle,
+    scope_id: u64,
+    request_id: u64,
+    selection: Selection,
+) -> Result<Option<SelectedItem>> {
+    let scope = app
+        .state::<Mutex<Session>>()
+        .lock()
+        .map_err(error)?
+        .begin_selection(scope_id, request_id)?;
     background(move || {
-        let state = app.state::<Mutex<Session>>();
-        let scope = state
-            .lock()
-            .map_err(error)?
-            .scope
-            .clone()
-            .ok_or("Open an archive directory first.")?;
         let picker = app.dialog().file().set_directory(scope.path());
         let path = match selection {
-            Selection::OpenedDirectory => Some(scope.path().to_owned()),
+            Selection::Path { path } => Some(PathBuf::from(
+                path.strip_prefix('"')
+                    .and_then(|inner| inner.strip_suffix('"'))
+                    .unwrap_or(&path),
+            )),
             Selection::Folder => picker
                 .blocking_pick_folder()
                 .map(|path| path.into_path().map_err(error))
@@ -166,17 +206,16 @@ async fn pick_item(app: AppHandle, selection: Selection) -> Result<Option<Select
                 .transpose()?,
         };
         let Some(path) = path else { return Ok(None) };
+        let item = archive_picker::resolve_item(&scope, &path)?;
+        let state = app.state::<Mutex<Session>>();
         let mut session = state.lock().map_err(error)?;
-        if session.scope.as_ref() != Some(&scope) {
-            return Err("The opened directory changed. Select the item again.".into());
-        }
-        let item = scope.item(&path)?;
+        session.check_selection(scope_id, request_id)?;
         let mut catalog = catalog(&app)?;
         catalog.reconcile(&scope)?;
         let identity = item.filesystem_identity()?;
         let tags = catalog.track(&item)?;
         session.selected = Some((item.path.clone(), identity));
-        Ok(Some(SelectedItem::new(item, tags)))
+        Ok(Some(SelectedItem::new(&scope, item, tags)))
     })
     .await
 }
@@ -192,7 +231,7 @@ fn with_selected<T>(
         .as_ref()
         .ok_or("Open an archive directory first.")?;
     let (path, identity) = session.selected.as_ref().ok_or("Select an item first.")?;
-    let item = scope.item(path)?;
+    let item = archive_picker::resolve_item(scope, path)?;
     if identity.is_some() && item.filesystem_identity()? != *identity {
         return Err("The selected item changed. Select it again.".into());
     }
@@ -202,9 +241,9 @@ fn with_selected<T>(
 #[tauri::command]
 async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedItem> {
     background(move || {
-        with_selected(&app, |catalog, _, item| {
+        with_selected(&app, |catalog, scope, item| {
             let tags = catalog.edit_tag(&item, &name, add)?;
-            Ok(SelectedItem::new(item, tags))
+            Ok(SelectedItem::new(scope, item, tags))
         })
     })
     .await
@@ -213,15 +252,40 @@ async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedIte
 #[tauri::command]
 async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult> {
     background(move || {
-        with_selected(&app, |catalog, _, item| {
+        with_selected(&app, |catalog, scope, item| {
             let (count, tags) = catalog.recursive_apply(&item, &name)?;
             Ok(RecursiveResult {
-                selected: SelectedItem::new(item, tags),
+                selected: SelectedItem::new(scope, item, tags),
                 count,
             })
         })
     })
     .await
+}
+
+#[cfg(test)]
+mod picker_tests {
+    use super::*;
+
+    #[test]
+    fn archive_picker_rejects_late_selection_for_the_same_or_an_older_scope() {
+        let archive = tempfile::tempdir().unwrap();
+        let scope = Scope::open(archive.path()).unwrap();
+        let mut session = Session {
+            scope: Some(scope),
+            scope_id: 1,
+            ..Session::default()
+        };
+        assert!(session.begin_selection(1, 1).is_ok());
+        assert!(session.begin_selection(1, 3).is_ok());
+        assert!(session.begin_selection(1, 2).is_err());
+        assert!(session.check_selection(1, 1).is_err());
+        assert!(session.check_selection(1, 3).is_ok());
+        session.scope_id += 1;
+        session.selection_request = 0;
+        assert!(session.check_selection(1, 3).is_err());
+        assert!(session.begin_selection(2, 1).is_ok());
+    }
 }
 
 #[tauri::command]

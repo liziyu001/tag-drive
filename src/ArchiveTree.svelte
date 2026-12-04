@@ -38,6 +38,7 @@
   let branches = $state.raw<Record<string, Branch>>({});
   const pending = new SvelteMap<string, Promise<Branch>>();
   let disposed = false;
+  let revealRevision = 0;
 
   function asNode(entry: Entry): Node {
     const branch = branches[entry.path];
@@ -128,22 +129,33 @@
   }
 
   export async function reveal(path: string, ancestors: string[]) {
+    const request = ++revealRevision;
     for (const [index, parent] of ancestors.entries()) {
       if (!expanded.includes(parent)) expanded = [...expanded, parent];
       const next = ancestors[index + 1] ?? path;
       let branch = await load(parent);
-      if (disposed) return;
+      if (disposed || request !== revealRevision) return;
       if (
         branch.children &&
         !branch.children.some((entry) => entry.path === next)
       ) {
         branch = await load(parent, true);
       }
-      if (disposed || !branch.children?.some((entry) => entry.path === next))
+      if (
+        disposed ||
+        request !== revealRevision ||
+        !branch.children?.some((entry) => entry.path === next)
+      )
         return;
     }
     await tick();
-    scrollToIndex(rows.findIndex(({ node }) => node.path === path));
+    if (!disposed && request === revealRevision) {
+      scrollToIndex(rows.findIndex(({ node }) => node.path === path));
+    }
+  }
+
+  export function cancelReveal() {
+    revealRevision++;
   }
 
   const windowedRows = $derived.by(() => {
@@ -291,6 +303,8 @@
 <style>
   .archive-tree {
     display: block;
+    width: 100%;
+    min-width: 0;
     border: 1px solid var(--app-border);
     border-radius: var(--app-radius);
     max-height: clamp(10rem, 34vh, 18rem);

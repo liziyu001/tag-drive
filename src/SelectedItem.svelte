@@ -2,26 +2,40 @@
   import { invoke } from '@tauri-apps/api/core';
   import File from '@lucide/svelte/icons/file';
   import Folder from '@lucide/svelte/icons/folder';
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Fingerprint from '@lucide/svelte/icons/fingerprint';
   import Plus from '@lucide/svelte/icons/plus';
   import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
+  import ArchivePathBar from './ArchivePathBar.svelte';
+  import ArchiveTree from './ArchiveTree.svelte';
   import { protectComposition } from './input';
 
-  type Item = { path: string; folder: boolean; tags: string[] };
-  type Selection = 'file' | 'folder' | 'openedDirectory';
+  type Item = {
+    path: string;
+    folder: boolean;
+    tags: string[];
+    ancestors: string[];
+  };
+  type Selection = { kind: 'file' | 'folder' } | { kind: 'path'; path: string };
 
   let {
     disabled,
     onCatalogChange,
+    root,
+    scopeId,
     busy = $bindable(false),
   }: {
     disabled: boolean;
     onCatalogChange: () => void;
+    root: string;
+    scopeId: number;
     busy?: boolean;
   } = $props();
   let selected = $state<Item | null>(null);
+  let pathDraft = $state('');
+  let pathIssue = $state('');
+  let tree = $state<ArchiveTree>();
+  let requestId = 0;
   let name = $state('');
   let message = $state('');
   let issue = $state('');
@@ -45,19 +59,30 @@
     }
   }
 
-  async function pick(selection: Selection, trigger: HTMLButtonElement) {
-    let changed = false;
-    await perform(async () => {
-      const item = await invoke<Item | null>('pick_item', { selection });
+  async function pick(selection: Selection, reveal: boolean) {
+    if (unavailable) return;
+    tree?.cancelReveal();
+    busy = true;
+    pathIssue = '';
+    try {
+      const item = await invoke<Item | null>('pick_item', {
+        scopeId,
+        requestId: ++requestId,
+        selection,
+      });
       if (!item) return;
       selected = item;
+      pathDraft = item.path;
       name = '';
-      changed = true;
+      message = '';
+      issue = '';
       onCatalogChange();
-    });
-    await tick();
-    if (changed) tagInput?.focus();
-    else trigger.focus();
+      if (reveal) void tree?.reveal(item.path, item.ancestors);
+    } catch (error) {
+      pathIssue = String(error);
+    } finally {
+      busy = false;
+    }
   }
 
   async function editTag(tag: string, add: boolean) {
@@ -96,29 +121,21 @@
 
 <section class="panel item-panel" aria-labelledby="tags-heading">
   <h2 id="tags-heading">Selected item</h2>
-  <div class="action-row">
-    <button
-      class="btn app-button"
-      disabled={unavailable}
-      onclick={(event) => pick('file', event.currentTarget)}
-    >
-      <File size={17} aria-hidden="true" /> Select file
-    </button>
-    <button
-      class="btn app-button"
-      disabled={unavailable}
-      onclick={(event) => pick('folder', event.currentTarget)}
-    >
-      <Folder size={17} aria-hidden="true" /> Select folder
-    </button>
-    <button
-      class="btn app-button ghost"
-      disabled={unavailable}
-      onclick={(event) => pick('openedDirectory', event.currentTarget)}
-    >
-      <FolderOpen size={17} aria-hidden="true" /> Select opened folder
-    </button>
-  </div>
+  <ArchivePathBar
+    bind:value={pathDraft}
+    issue={pathIssue}
+    disabled={unavailable}
+    onPath={(path) => pick({ kind: 'path', path }, true)}
+    onBrowse={(kind) => pick({ kind }, true)}
+  />
+  <ArchiveTree
+    bind:this={tree}
+    {root}
+    {scopeId}
+    selectedPath={selected?.path}
+    disabled={unavailable}
+    onSelect={(path) => pick({ kind: 'path', path }, false)}
+  />
 
   {#if selected}
     <div class="item-summary">
