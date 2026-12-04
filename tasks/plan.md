@@ -96,3 +96,21 @@ The Rust session owns the active scope and committed selection. Validate paths b
 | A virtual row disappears while it owns keyboard focus              | Verify the tree's focus model and accessible row positions under scrolling. Ensure the focused row can be reached and revealed before moving focus to it.   |
 | A stale selection changes which item receives the next tag edit    | Guard both the backend commit and the displayed result against newer selection requests or archive changes. Keep tag operations tied to the validated item. |
 | A branch listing contains an item that moved or became unavailable | Validate again at selection time. Preserve the committed item and report a recoverable error near the action.                                               |
+
+## Explorer quick tagging
+
+Source specification [Explorer quick tagging](../spec/SPEC-explorer-quick-tag.md). See the [implementation checklist](todo.md#explorer-quick-tagging).
+
+1. **Standalone quick tag, Tasks 34–35.** Prove the compact window from the Windows executable with a direct `--quick-tag` invocation. Validate the original item at launch and confirm the tag through the shared catalog. Verify the direct launch before registering any Explorer entries.
+2. **Read-only tags and Explorer, Tasks 36–38.** Read existing direct tags for the selected item and display them in a bounded region. Register the single-selection menu entry per user, then verify the full workflow on Windows 10.
+
+Parse the launch path as a native Windows argument and keep the quick window's target separate from the main window's archive session. Use the same SQLite catalog and duplicate-safe assignment operation. Read the selected item's tags through a read-only lookup that uses the catalog's path and identity rules. Treat a missing catalog as an empty tag list and defer any catalog initialization or upgrade until confirmation. Keep database work off the UI thread. Leave search and mount refresh on their existing boundaries, with new tags visible on the next search and in mounted results after remount.
+
+| Risk                                                                | Mitigation                                                                                                                                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Explorer or the app handles the wrong path                          | Quote the executable and selected item separately. Exercise spaces, mixed scripts, and folder paths through the Windows 10 menu. Validate the target again on save. |
+| Showing tags creates an item or shows a replaced item's tags        | Use a read-only lookup with identity validation. Test a missing database, an untracked item, and a replacement at a tracked path.                                   |
+| A concurrent catalog write interrupts a quick save                  | Use the shared transactional assignment. Verify retries and preserve the draft when a save fails.                                                                   |
+| The quick window opens the main UI or uses its scope                | Verify launch and exit with the main app closed and with an unrelated archive open. Use an explicit quick-tag target for reads and writes.                          |
+| Enter submits while an IME candidate is being accepted              | Reuse the existing composition guard and verify the keyboard flow with Japanese and Chinese input.                                                                  |
+| Registration changes unrelated shell entries or interferes with use | Use Tag Drive's own per-user verb keys. Verify repeat registration, removal, and menu visibility for single versus multiple selections.                             |

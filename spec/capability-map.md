@@ -17,6 +17,8 @@ Follow-up proposal — [scoped tag autocomplete and graphical filtering](search-
 
 Follow-up proposal — [archive item picker](SPEC-archive-item-picker.md).
 
+Follow-up proposal — [Explorer quick tagging](SPEC-explorer-quick-tag.md).
+
 ## Approved technology stack
 
 | Area | Choice | Responsibility |

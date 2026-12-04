@@ -333,3 +333,55 @@ Follow the [archive item picker spec](../spec/SPEC-archive-item-picker.md) and t
 ### Checkpoint 3 — Windows parity
 
 - [x] Review the completed Windows checks before marking the picker implemented.
+
+## Explorer quick tagging
+
+Follow the [Explorer quick-tag spec](../spec/SPEC-explorer-quick-tag.md) and [implementation plan](plan.md#explorer-quick-tagging).
+
+### 34. Open the standalone quick-tag window
+
+- [ ] **Deliverable** — Launch a compact Svelte window from `--quick-tag <path>` with the item name, path, focused tag input, and cancellation.
+- [ ] **Acceptance** — A source file or folder opens the quick window with the main app closed. Cancel closes this window without creating a catalog record or disturbing any main window. Invalid targets, links, junctions, and Tag Drive result paths produce clear errors.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib quick_tag --locked`, `npm.cmd run check`, and the debug build. Launch directly with mixed-language file and folder paths and test **Esc**, **Cancel**, and the close button.
+
+**Depends on** the existing desktop entry point and path validators. **Medium** — `src-tauri/src/lib.rs`, the quick-tag Rust module, `src/App.svelte`, and the quick-tag component.
+
+### 35. Save a direct tag from the quick window
+
+- [ ] **Deliverable** — Connect **Enter** and **Add tag** to the existing catalog writer using the validated quick-tag target.
+- [ ] **Acceptance** — Save exactly one direct assignment and close, including when the assignment already exists. Confirming an IME candidate leaves the popup open. Blank input cannot submit, and a failed save preserves the draft. Recheck identity before saving so a replacement cannot receive the tag.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib quick_tag --locked` and `npm.cmd run check`. Save, repeat, and find the tag in the main app. Cover a folder without tagging its children, a stale target, and a retryable write failure.
+
+**Depends on** Task 34 and the catalog's direct tag operation. **Medium** — quick-tag Rust module and focused tests, the quick-tag component, and catalog code if a shared helper is needed.
+
+### Checkpoint 1 — Standalone quick tag
+
+- [ ] Verify the built executable can add, cancel, and retry outside the archive session. Confirm that the regular workspace opens normally and that a second invocation against the same item adds no duplicate.
+
+### 36. Display the selected item's existing tags
+
+- [ ] **Deliverable** — Read direct assignments for the quick-tag target and render them as small, read-only chips in a bounded region.
+- [ ] **Acceptance** — An item with tags shows its own assignments. An untracked item or a missing catalog shows no chips, without creating records or a database. A stale record for a replaced item supplies no tags. Long or numerous tags leave the input and buttons reachable.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib quick_tag --locked` and `npm.cmd run check`. Open and cancel on tracked and untracked fixtures, including one with long Japanese and Chinese tags. Verify both the input focus and the lack of catalog writes.
+
+**Depends on** Tasks 34–35. **Medium** — catalog lookup, quick-tag command and component, and focused tests.
+
+### 37. Register the Windows 10 Explorer command
+
+- [ ] **Deliverable** — Add a reversible PowerShell helper for the classic per-user **Tag with Tag Drive…** verb.
+- [ ] **Acceptance** — One file or one filesystem folder shows the command, and a multi-selection omits it. The command launches the chosen executable directly with one correctly quoted path. Rerunning registration updates the executable path, and disabling it removes just the Tag Drive entries.
+- [ ] **Verify** — On Windows 10, register twice without elevation, right-click paths with spaces and mixed scripts, test multi-selection, disable the verb, and verify the entries are gone.
+
+**Depends on** Tasks 34–35 and the verified launch contract. **Small** — the registration helper and its usage notes.
+
+### 38. Verify the Windows 10 workflow
+
+- [ ] **Deliverable** — Document the setup and repeatable Explorer smoke test in the existing Windows guide.
+- [ ] **Acceptance** — From the Explorer menu, add a tag, cancel a draft, review read-only tags, and find the saved assignment in the main app. Repeat with the main app open on a different archive and verify its scope and selection stay in place.
+- [ ] **Verify** — Run the [checkpoint commands](plan.md#verification-commands) and the Windows 10 smoke test with a disposable archive. Verify duplicate handling, mixed-language paths and IME behavior, and menu removal. Record which Windows version ran the tests.
+
+**Depends on** Tasks 36–37. **Small** — `tasks/windows-smoke.md` and `README.md`.
+
+### Checkpoint 2 — Explorer quick tag
+
+- [ ] Review the Windows 10 results against the spec, including the read-only tag list and the install-free registration flow, before marking quick tagging implemented.
