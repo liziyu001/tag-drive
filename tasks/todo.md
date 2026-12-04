@@ -128,7 +128,7 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## Frontend redesign
 
-Follow the [approved appearance](../SPEC-frontend-redesign.md#visual-direction) and the [frontend plan](plan.md#frontend-redesign).
+Follow the [approved appearance](../spec/SPEC-frontend-redesign.md#visual-direction) and the [frontend plan](plan.md#frontend-redesign).
 
 ### 14. Prove the component layer
 

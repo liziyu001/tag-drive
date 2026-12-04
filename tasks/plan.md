@@ -49,7 +49,7 @@ An increment is done when its acceptance checks pass through its normal entry po
 
 ## Frontend redesign
 
-Source specification [frontend redesign](../SPEC-frontend-redesign.md). The [frontend checklist](todo.md#frontend-redesign) continues after the completed Windows workflow.
+Source specification [frontend redesign](../spec/SPEC-frontend-redesign.md). The [frontend checklist](todo.md#frontend-redesign) continues after the completed Windows workflow.
 
 Begin by proving the proposed component layer in the existing Vite build and Windows WebView2. Put slate, blue, typography, and spacing in shared theme styles. Keep the workspace in Svelte and retain the existing Tauri command calls. Compose the main screen from the archive toolbar, query and history section, selected-item panel, and mount strip.
 

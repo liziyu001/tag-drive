@@ -2,7 +2,7 @@
 
 Status: implemented
 
-Baseline: [Tag Drive capability map](spec/capability-map.md#confirmed-behavior) and [Windows archive smoke test](tasks/windows-smoke.md).
+Baseline: [Tag Drive capability map](capability-map.md#confirmed-behavior) and [Windows archive smoke test](../tasks/windows-smoke.md).
 
 ## Objective
 
@@ -62,7 +62,7 @@ I considered shadcn-svelte. Its Vite workflow adds component source to the proje
 | Layout and accessibility | At 1040 × 700 and 800 × 600, and at 125% Windows scaling, every action is reachable without horizontal scrolling. Check both system appearances and Windows contrast themes. Use the keyboard to reach every action, including the history menu. Verify visible focus, readable text and controls, and accessible loading and error announcements. |
 | Mixed-language input     | Tag and query with English, Japanese, and Chinese text. Confirm IME composition can finish before a form submits, long paths remain inspectable, and tags stay readable at narrow widths.                                                                                                                                                          |
 
-The frontend lives under `src/`. Use `npm.cmd run dev` to review visual states, then `npm.cmd run tauri dev` for native interaction. Run `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd run format:check`, `cargo test --manifest-path src-tauri/Cargo.toml --locked`, and `npm.cmd run tauri build -- --debug --no-bundle`. Exercise the built app with the [Windows smoke test](tasks/windows-smoke.md) and the acceptance checks above. Browser review covers layout, keyboard focus, and visual states. The packaged desktop workflow covers picker, catalog, Explorer, and media behavior.
+The frontend lives under `src/`. Use `npm.cmd run dev` to review visual states, then `npm.cmd run tauri dev` for native interaction. Run `npm.cmd run check`, `npm.cmd run lint`, `npm.cmd run format:check`, `cargo test --manifest-path src-tauri/Cargo.toml --locked`, and `npm.cmd run tauri build -- --debug --no-bundle`. Exercise the built app with the [Windows smoke test](../tasks/windows-smoke.md) and the acceptance checks above. Browser review covers layout, keyboard focus, and visual states. The packaged desktop workflow covers picker, catalog, Explorer, and media behavior.
 
 ## Roadmap for review
 
@@ -70,4 +70,4 @@ The frontend lives under `src/`. Use `npm.cmd run dev` to review visual states, 
 2. **Working desktop.** Review the complete archive, tagging, search-history, and mount flows in the Windows app, including empty, loading, and error states.
 3. **Windows acceptance.** Walk the parity checklist and replay the Explorer and media smoke test. Finish when the redesign passes the same workflow as the current app.
 
-The [implementation plan](tasks/plan.md#frontend-redesign) and [completed checklist](tasks/todo.md#frontend-redesign) cover the approved appearance. See the [Windows verification results](tasks/windows-smoke.md#verification-result).
+The [implementation plan](../tasks/plan.md#frontend-redesign) and [completed checklist](../tasks/todo.md#frontend-redesign) cover the approved appearance. See the [Windows verification results](../tasks/windows-smoke.md#verification-result).

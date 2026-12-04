@@ -13,6 +13,8 @@ Tag Drive is a working name for a personal archive organizer. Give existing file
 
 Build order — `tag-catalog` → `tag-search` → `mounted-drive` → `desktop-controls`.
 
+Follow-up proposal — [scoped tag autocomplete and graphical filtering](search-assistance-capability-map.md).
+
 ## Approved technology stack
 
 | Area | Choice | Responsibility |
