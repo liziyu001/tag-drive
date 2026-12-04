@@ -54,7 +54,7 @@ $before = Get-ArchiveManifest
 
 ## Tag, search, and mount
 
-1. In Tag Drive, select the `日本映画` folder and give it the tag `珍藏`. Use **Add tag**. Select the two `電影 Film.mp4` files individually and give each the same tag. Give the copy in `cut B` a second tag, `除外`. Leave the extras file untagged.
+1. In **Selected item**, click the `日本映画` row and use **Add tag** to give it the tag `珍藏`. Expand the branch with its chevron. Select the first `電影 Film.mp4` by its tree row and the second by entering `日本映画\素材\cut B\電影 Film.mp4` in **Item path** and pressing **Enter**. Verify that both selections fill the field and highlight the matching row. Give both files `珍藏` and the copy in `cut B` a second tag, `除外`. Leave the extras file untagged.
 2. Search for `+珍藏 -除外` and expect **2 matches**. Open that row's **Actions** menu (…) and choose **Edit**, then change the query to `+珍藏`. Search to save the edit, then choose **Run** on the edited entry. Both runs should report **3 matches**.
 3. Mount the edited entry and choose **Open in Explorer** in the mounted-drive strip. In the drive root, open `日本映画`. It should contain `電影 Film.mp4` and `電影 Film (2).mp4` directly. The `素材`, `cut A`, and `cut B` levels are skipped.
 4. Try creating a file on the mounted drive. Windows should reject it. Select the extras file in Tag Drive and add `珍藏`. The mounted folder should still contain two files. Run `Compare-Object $before (Get-ArchiveManifest)` in PowerShell and expect no output.
@@ -101,6 +101,27 @@ Both manifest comparisons should produce no output. The archive path printed by 
 - Type `+珍 -除外` and place the caret after `珍`. Highlight `珍藏` and press **Enter**. Verify the rest of the expression stays intact, the required chip updates, and history updates only after the next explicit Search. Test a partial quoted term and Japanese and Chinese IME composition as well.
 - Open a narrower archive directory or remove a tag's last assignment. Verify the scoped tag list refreshes. A typed or remembered term outside that list should still appear in its group and remain removable.
 
+## Archive item picker checks
+
+Use a separate archive so the additional files do not affect the media manifest.
+
+```powershell
+$pickerArchive = Join-Path $env:TEMP ('tag-drive-picker-' + [guid]::NewGuid())
+$photos = Join-Path $pickerArchive '写真'
+$notes = Join-Path $pickerArchive '資料'
+$null = New-Item -ItemType Directory -Path $photos, $notes
+[IO.File]::WriteAllText((Join-Path $notes '内部.txt'), 'Fingerprint fixture')
+1..10000 | ForEach-Object {
+    [IO.File]::WriteAllBytes((Join-Path $photos ('photo-{0:D5}.jpg' -f $_)), [byte[]]@())
+}
+& .\src-tauri\target\debug\tag-drive.exe $pickerArchive
+```
+
+1. Select the archive root. Expand `写真` and use **Home**, **End**, and the arrow keys to navigate, including to `photo-10000.jpg`. In WebView developer tools, evaluate `document.querySelectorAll('.archive-tree [data-row]').length` at the start, middle, and end of the folder. Expect at most 200 rendered rows and a bounded tree in both workspace layouts.
+2. Enter `"写真\photo-10000.jpg"` in **Item path**. Confirm the last photo scrolls into view and is highlighted. Collapse its ancestor and check that the selected photo and its tags are still available. Reopen the branch and check its highlight when the row is visible.
+3. Enter a missing or out-of-scope path. Check that the field shows the error, keeps the text for editing, and preserves the selected item. Choose **Browse → Select file** and cancel, then open it again and pick `資料\内部.txt`. Verify that the new selection expands its ancestors and is highlighted. Also try **Browse → Select folder**.
+4. Use **Recursive apply** on `資料`, select `内部.txt`, and confirm it got the tag. Remove the tag and save the file's recovery fingerprint. Open another archive and verify the previous selection, rows, and path draft clear.
+
 ## Verification result
 
 On 2026-12-04, the Windows debug build passed this fixture with Explorer, WinFsp, and FFplay. The player clock advanced during playback, jumped forward to about 25 seconds and back to about 11 seconds, and continued after both seeks. The mounted write failed, both manifest comparisons passed, and normal exit released the drive letter.
@@ -108,3 +129,5 @@ On 2026-12-04, the Windows debug build passed this fixture with Explorer, WinFsp
 The redesigned frontend passed the same workflow. Additional checks covered picker cancellation, tag removal, recursive apply, fingerprinting, keyboard history controls, accessible names, and Japanese and Chinese composition through the Windows WebView. The test changed archive scope while a drive was mounted, verified the original scope stayed visible, then remounted in the new scope. WebView emulation exercised 1040 × 700, 800 × 600, and the smaller viewport at 125% scaling, with light, dark, and forced-colors rendering.
 
 Search assistance passed three separate Windows checks. The isolated picker produced the expected matches with all three groups. The linked build preserved unfinished text, refreshed counts after tag edits and archive switches, and retained history and mounting. The autocomplete build replaced a term in the middle of a query, handled quoted names and Japanese and Chinese WebView composition, and executed one search after a separate Enter. The result mounted in Explorer, played and sought in FFplay, and released its drive letter on exit. The source manifest matched after the run.
+
+The archive item picker passed in the Windows debug build. The 10,000-photo preview rendered at most 20 rows across the sampled scroll positions. The integrated picker rendered 15 rows when the pasted path revealed the last photo in the 1040 × 700 viewport. A stacked layout at 125% scaling kept the tree bounded. The smoke run verified tree, path, and both native Browse choices, cancellation, stale rows, branch failure and retry, and an old listing deliberately held until after the archive switch. It also verified tagging, recursive apply, fingerprinting, search history, Explorer, and playback with seeking. A separate run repeated the collision, read-only mount, rename, source manifest, and drive release checks with the new picker.

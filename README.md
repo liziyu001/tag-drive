@@ -5,7 +5,7 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 ## Use Tag Drive
 
 1. Choose **Open directory** and select your archive. The session covers that folder and its descendants.
-2. In **Selected item**, select a file or folder and choose **Add tag**. Use **Recursive apply** to tag a folder and its current contents. Tag later additions separately.
+2. In **Selected item**, expand folders with their chevrons and select a row to manage its tags. You can also paste an absolute or archive-relative path and press **Enter**, or choose **Browse** to use a Windows picker. Both routes reveal the selected row in the tree. Use **Add tag** for the selected item or **Recursive apply** for a folder and its current contents. Tag later additions separately.
 3. Run a tag query and choose **Mount** on its history row. In the mounted-drive strip above the workspace, choose **Open in Explorer**. Open media directly from the drive with your usual player.
 4. Choose **Unmount** in the strip when finished. Mount the query again to see changes to tags or layout. Normal app exit releases the drive letter.
 
@@ -84,7 +84,7 @@ An unavailable disk or an incomplete scan leaves unconfirmed records in the cata
 
 ## Windows verification
 
-The [Windows archive smoke test](tasks/windows-smoke.md) creates a disposable mixed-language archive and walks through tagging, search history, Explorer, media playback and seeking, and remount after a rename.
+The [Windows archive smoke test](tasks/windows-smoke.md) creates a disposable mixed-language archive and walks through tagging, search history, Explorer, media playback and seeking, and remount after a rename. It includes a 10,000-photo fixture for the item picker.
 
 ### WinFsp development probe
 

@@ -84,7 +84,7 @@ Keep the catalog and parser as the authorities for item eligibility and query se
 
 Source specification [archive item picker](../spec/SPEC-archive-item-picker.md). See the [implementation checklist](todo.md#archive-item-picker).
 
-1. **Scoped tree, Tasks 28–29.** Expose direct-child listings under the active archive, then verify expansion, collapse, and keyboard navigation with 10,000 files in one folder. Evaluate the existing Skeleton Tree View with a bounded row renderer. Try TanStack Virtual if a separate virtual scrolling layer is needed. Choose the approach that passes the row count, focus, and reveal checks.
+1. **Scoped tree, Tasks 28–29.** Expose direct-child listings under the active archive, then verify expansion, collapse, and keyboard navigation with 10,000 files in one folder. The existing Skeleton Tree View with a bounded row renderer passed the row count, focus, and reveal checks.
 2. **Shared selection, Tasks 30–32.** Route tree rows, typed paths, and native Browse through the same Rust selection operation used by tagging. Wire the right pane to the validated selection and reveal its row. Verify cancellation, stale results, and archive changes before the Windows parity run.
 3. **Windows parity, Task 33.** Verify the combined picker in the built app in both layouts. Run the archive smoke workflow and record the 10,000-file results.
 
