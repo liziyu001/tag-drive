@@ -98,7 +98,7 @@
   });
 </script>
 
-<section id="tag-search" aria-labelledby="search-heading">
+<section id="tag-search" class="panel" aria-labelledby="search-heading">
   <h2 id="search-heading">Search tags</h2>
   <form
     onsubmit={(event) => {
@@ -167,9 +167,6 @@
 </section>
 
 <style>
-  section {
-    margin-block: 1.75rem;
-  }
   form {
     display: flex;
     flex-wrap: wrap;
