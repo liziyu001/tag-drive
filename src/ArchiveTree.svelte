@@ -29,10 +29,12 @@
   } = $props();
 
   const rowHeight = 34;
+  const indentWidth = 14;
   const overscan = 6;
   let viewport = $state<HTMLDivElement>();
   let height = $state(0);
   let top = $state(0);
+  let contentWidth = $state(0);
   let expanded = $state<string[]>([]);
   let focused = $state<string | null>(null);
   let branches = $state.raw<Record<string, Branch>>({});
@@ -182,6 +184,27 @@
       disposed = true;
     };
   });
+
+  $effect(() => {
+    if (!viewport) return;
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) return;
+    const { fontWeight, fontSize, fontFamily } = getComputedStyle(viewport);
+    context.font = `${fontWeight} ${fontSize} ${fontFamily}`;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    // Both row types reserve the same width for padding, gaps, and icons.
+    const rowChrome = 16 + 2.875 * rem;
+    let width = 0;
+    // Keep the horizontal range stable as rows enter and leave the viewport.
+    for (const { node, indexPath } of rows) {
+      const indent = (indexPath.length - 1) * indentWidth;
+      width = Math.max(
+        width,
+        indent + rowChrome + context.measureText(node.name).width,
+      );
+    }
+    contentWidth = Math.ceil(width);
+  });
 </script>
 
 <TreeView
@@ -215,6 +238,7 @@
           class="extent"
           role="presentation"
           style:height={`${rows.length * rowHeight}px`}
+          style:min-width={`${contentWidth}px`}
         >
           {#each windowedRows as { node: entry, indexPath, index } (entry.path)}
             {@const siblingCount =
@@ -225,7 +249,7 @@
               data-row={index}
               style:top={`${index * rowHeight}px`}
               style:height={`${rowHeight}px`}
-              style:--indent={`${(indexPath.length - 1) * 14}px`}
+              style:--indent={`${(indexPath.length - 1) * indentWidth}px`}
             >
               <TreeView.NodeProvider value={{ node: entry, indexPath }}>
                 {#if entry.folder}
@@ -264,7 +288,7 @@
                             : ''}
                         />
                       </button>
-                      <Folder size={16} aria-hidden="true" />
+                      <Folder size={16} class="row-icon" aria-hidden="true" />
                       <span class="row-name">{entry.name}</span>
                       {#if expanded.includes(entry.path) && entry.detail}
                         <span
@@ -287,7 +311,7 @@
                     aria-posinset={(indexPath.at(-1) ?? 0) + 1}
                     aria-setsize={siblingCount}
                   >
-                    <File size={16} aria-hidden="true" />
+                    <File size={16} class="row-icon" aria-hidden="true" />
                     <span class="row-name">{entry.name}</span>
                   </TreeView.Item>
                 {/if}
@@ -303,6 +327,7 @@
 <style>
   .archive-tree {
     display: block;
+    contain: inline-size;
     width: 100%;
     min-width: 0;
     border: 1px solid var(--app-border);
@@ -345,6 +370,9 @@
   .placed :global(.tree-row:focus-visible) {
     outline-offset: -2px;
   }
+  .placed :global(.row-icon) {
+    flex: none;
+  }
   .chevron {
     display: grid;
     place-items: center;
@@ -354,9 +382,8 @@
   }
   .row-name,
   .detail {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    flex: none;
+    white-space: pre;
   }
   .detail {
     color: var(--app-muted);
