@@ -52,6 +52,20 @@ Pass a directory as the first argument to open directly on an archive, for examp
 
 `npm ci` also activates the Husky `commit-msg` hook. Commitlint checks Conventional Commits, such as `docs: explain the mount layout`.
 
+## Open an archive from File Explorer
+
+Run this from the repository in PowerShell to add **Open with Tag Drive** to the right-click menu for a single folder.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-ExplorerIntegration.ps1 -Verb OpenFolder -ExecutablePath .\src-tauri\target\debug\tag-drive.exe
+```
+
+The command opens the full workspace with that folder as the active archive. Rerun registration with the new path if you move the executable. Remove this entry with the following command.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-ExplorerIntegration.ps1 -Verb OpenFolder -Disable
+```
+
 ## Tag from File Explorer
 
 On Windows 10, run this from the Tag Drive repository in a regular PowerShell window after building the app. This registers the command for your Windows account using the existing executable.
