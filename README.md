@@ -2,7 +2,16 @@
 
 Tag Drive is a Windows desktop app for tagging an existing archive. The [capability map](spec/capability-map.md) describes tag searches and read-only result drives in File Explorer.
 
-## Prerequisites
+## Use Tag Drive
+
+1. Choose **Open directory** and select your archive. The session covers that folder and its descendants.
+2. Select a file or folder and choose **Add tag**. Use **Recursive apply** to tag a folder and everything currently inside it. Files added later start with their own tags.
+3. Run a tag query. Find it again under **Search history** and choose **Mount**, then **Open in Explorer**. Open media directly from the drive with your usual player.
+4. Choose **Unmount** when finished. To see changes to tags or layout, mount the query again. Normal app exit releases the drive letter.
+
+The mounted drive keeps matching folders and skips intermediate folders that fail the query. Each match appears under its nearest matching folder, or at the drive root. Colliding names get numeric suffixes in the mount. File reads go to the originals, so availability still depends on the source archive.
+
+## Build prerequisites
 
 - Windows with the Microsoft C++ Build Tools, a Windows SDK, and the WebView2 runtime. See [Tauri's Windows prerequisites](https://v2.tauri.app/start/prerequisites/#windows).
 - Rust stable through `rustup`, using the Windows MSVC toolchain. `rust-toolchain.toml` selects stable and requests `rustfmt` and Clippy.
@@ -17,18 +26,19 @@ An existing `libclang.dll` also works with a local Cargo override. In the ignore
 LIBCLANG_PATH = { value = ".dev-tools/libclang", relative = true }
 ```
 
-## Setup and commands
+## Build and run
 
 Run from the repository root in PowerShell.
 
 ```powershell
 npm.cmd ci
-npm.cmd run tauri dev
+npm.cmd run tauri build -- --debug --no-bundle
+.\src-tauri\target\debug\tag-drive.exe
 ```
 
-Choose **Open directory**, then select a file or folder inside it. **Add tag** acts on the selected item. **Recursive apply** tags a selected folder and its current contents in one operation. To open directly on an archive, build the desktop executable and pass the directory as its first argument, for example `src-tauri\target\debug\tag-drive.exe 'D:\Archive'`.
+Pass a directory as the first argument to open directly on an archive, for example `.\src-tauri\target\debug\tag-drive.exe 'D:\Archive'`. Tag Drive stores tags and search history in its local SQLite catalog.
 
-`npm.cmd run dev` starts a browser preview for frontend-only changes.
+`npm.cmd run tauri dev` runs the desktop app during development. `npm.cmd run dev` starts the frontend in a browser for layout work.
 
 | Command                                                                                   | Purpose                                                                        |
 | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -58,7 +68,7 @@ Use spaces or commas between terms. Quote names containing spaces, commas, or qu
 
 **Search history** keeps successful queries across restarts. **Run** reevaluates the query in the currently open directory. Choose **Edit**, change the expression, and press **Search** to save it. **Delete** removes only the history entry.
 
-Choose **Mount** on a history entry to reevaluate it in the opened directory and display the results as a read-only drive. **Open in Explorer** opens the drive at its assigned letter. **Unmount** releases it so you can mount another search. The projected layout is fixed until remount.
+**Mount** reevaluates the history entry in the currently opened directory. You can keep one search mounted at a time.
 
 ## Moves and recovery
 
@@ -68,7 +78,11 @@ Select a file and choose **Save recovery fingerprint** to enable recovery if a m
 
 An unavailable disk or an incomplete scan leaves unconfirmed records in the catalog. Once a check confirms that a source is gone from the opened directory and recovery finds no eligible match, Tag Drive removes its catalog record and tags. Open the common parent directory when searching after a move between subfolders so Tag Drive can look in both places.
 
-## WinFsp development smoke test
+## Windows verification
+
+The [Windows archive smoke test](tasks/windows-smoke.md) creates a disposable mixed-language archive and walks through tagging, search history, Explorer, media playback and seeking, and remount after a rename.
+
+### WinFsp development probe
 
 The development command mounts either disposable fixture files or a real catalog query on a free drive letter. Press Enter to unmount. The query mount skips nonmatching folders and gives colliding entries numeric suffixes. Its layout stays fixed until remount.
 

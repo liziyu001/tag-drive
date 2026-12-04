@@ -116,12 +116,12 @@ Use the [verification commands](plan.md#verification-commands) at checkpoints. S
 
 ## 13. Verify the complete Windows workflow
 
-- [ ] **Deliverable** — Record a repeatable end-to-end fixture and replace scaffold documentation with the real workflow.
-- [ ] **Acceptance** — A Windows desktop build can tag mixed-language files and folders, rerun an edited search, mount the projected tree, play and seek in media, and reconnect a renamed item. Names and content hashes of the source fixture match before and after read-only use.
-- [ ] **Verify** — Run the full checkpoint commands, then exercise the fixture on the built executable with Explorer and a media player. Check that a new drive mount reflects catalog edits and that no stale drive letter remains after exit.
+- [x] **Deliverable** — Record a repeatable end-to-end fixture and document the desktop workflow. See the [Windows archive smoke test](windows-smoke.md) and [README](../README.md).
+- [x] **Acceptance** — A Windows desktop build can tag mixed-language files and folders, rerun an edited search, mount the projected tree, play and seek in media, and reconnect a renamed item. Names and content hashes of the source fixture match before and after read-only use.
+- [x] **Verify** — Run the full checkpoint commands, then exercise the fixture on the built executable with Explorer and FFplay. Check that a new drive mount reflects catalog edits and that no stale drive letter remains after exit.
 
 **Depends on** Tasks 10–12. **Small** — `README.md`, `tasks/windows-smoke.md`.
 
 ## Checkpoint after Task 13
 
-- [ ] Acceptance checks pass on Windows using the built app, with any known limitations recorded for review.
+- [x] Acceptance checks passed on Windows using the built app. The [smoke test](windows-smoke.md#verification-result) records the result and the [README](../README.md) describes mount and recovery behavior.
