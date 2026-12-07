@@ -26,7 +26,8 @@
     busy?: boolean;
   } = $props();
   const draft = createQueryDraft();
-  let count = $state<number | null>(null);
+  type SearchTotals = { files: number; folders: number };
+  let totals = $state<SearchTotals | null>(null);
   let issue = $state('');
   let history = $state<HistoryEntry[]>([]);
   let loading = $state(true);
@@ -53,9 +54,9 @@
   function runSearch() {
     if (draft.state.status === 'formatting' || draft.state.composing) return;
     return perform(async () => {
-      count = null;
+      totals = null;
       try {
-        count = await invoke<number>('run_search', {
+        totals = await invoke<SearchTotals>('run_search', {
           expression: draft.state.text,
           editId,
         });
@@ -76,7 +77,7 @@
   function beginEdit(entry: HistoryEntry) {
     void draft.setText(entry.expression);
     editId = entry.id;
-    count = null;
+    totals = null;
     issue = '';
     // Let the history menu finish returning focus before entering the query.
     requestAnimationFrame(() => queryInput?.focus());
@@ -85,14 +86,14 @@
   async function cancelEdit() {
     void draft.setText('');
     editId = null;
-    count = null;
+    totals = null;
     issue = '';
     await tick();
     queryInput?.focus();
   }
 
   function editText(expression: string) {
-    count = null;
+    totals = null;
     issue = '';
     void draft.setText(expression);
   }
@@ -100,7 +101,7 @@
   async function editGroup(group: TagGroup, name: string, add: boolean) {
     if (disabled || busy || loading) return;
     if (await draft.changeGroup(group, name, add)) {
-      count = null;
+      totals = null;
       issue = '';
     }
   }
@@ -192,8 +193,10 @@
         Editing a past search. Search to save the change.
       </p>{/if}
     <p class="feedback" role="status">
-      {#if busy}Working…{:else if count === 0}No matching tracked items.{:else if count !== null}{count.toLocaleString()}
-        {count === 1 ? 'match' : 'matches'}.{/if}
+      {#if busy}Working…{:else if totals && !totals.files && !totals.folders}No
+        matches.{:else if totals}{totals.files.toLocaleString()}
+        {totals.files === 1 ? 'file' : 'files'} and {totals.folders.toLocaleString()}
+        {totals.folders === 1 ? 'folder' : 'folders'} matched.{/if}
     </p>
     {#if issue}<p class="notice error" role="alert">{issue}</p>{/if}
     <details class="query-builder">

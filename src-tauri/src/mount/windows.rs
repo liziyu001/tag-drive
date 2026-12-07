@@ -7,7 +7,8 @@ use std::sync::Mutex;
 
 use ::windows::Win32::Foundation::{
     ERROR_DIRECTORY, ERROR_FILE_NOT_FOUND, ERROR_FILENAME_EXCED_RANGE, ERROR_GEN_FAILURE,
-    ERROR_INSUFFICIENT_BUFFER, ERROR_NOT_SUPPORTED, ERROR_SUCCESS, FILETIME, HANDLE,
+    ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_SUCCESS,
+    FILETIME, HANDLE,
 };
 use ::windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_READONLY,
@@ -31,7 +32,6 @@ use winfsp::{FspError, U16CStr};
 use super::names::compare_names;
 use super::projection::{ProjectedEntry, children};
 use super::tag_target::GET_TAG_TARGET;
-use crate::catalog::MountTagKey;
 
 pub struct MountedDrive {
     root: PathBuf,
@@ -271,7 +271,7 @@ struct Entry {
     children: Vec<usize>,
     source: Option<Source>,
     info: FileInfo,
-    tag_key: Option<MountTagKey>,
+    tag_target: Option<Vec<u8>>,
 }
 
 struct Snapshot(Vec<Entry>);
@@ -302,7 +302,7 @@ impl Snapshot {
                     children,
                     source,
                     info,
-                    tag_key: entry.tag_key,
+                    tag_target: entry.tag_target,
                 }
             })
             .collect();
@@ -408,15 +408,26 @@ impl FileSystemContext for Snapshot {
         input: &[u8],
         output: &mut [u8],
     ) -> winfsp::Result<u32> {
-        if code != GET_TAG_TARGET || !input.is_empty() {
+        if code != GET_TAG_TARGET {
             return Err(ERROR_NOT_SUPPORTED.into());
         }
-        let key = self.0[handle.index].tag_key.ok_or(ERROR_NOT_SUPPORTED)?;
-        let destination = output
-            .get_mut(..key.len())
+        let key = self.0[handle.index]
+            .tag_target
+            .as_deref()
+            .ok_or(ERROR_NOT_SUPPORTED)?;
+        let offset = u32::from_le_bytes(
+            input
+                .try_into()
+                .map_err(|_| FspError::WIN32(ERROR_INVALID_PARAMETER.0))?,
+        ) as usize;
+        let tail = key.get(offset..).ok_or(ERROR_INVALID_PARAMETER)?;
+        let (length, destination) = output
+            .split_first_chunk_mut::<4>()
             .ok_or(ERROR_INSUFFICIENT_BUFFER)?;
-        destination.copy_from_slice(&key);
-        Ok(key.len() as u32)
+        *length = (key.len() as u32).to_le_bytes();
+        let count = tail.len().min(destination.len());
+        destination[..count].copy_from_slice(&tail[..count]);
+        Ok((length.len() + count) as u32)
     }
 
     fn get_volume_info(&self, info: &mut VolumeInfo) -> winfsp::Result<()> {

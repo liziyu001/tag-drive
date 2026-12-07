@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-export type ScopedTag = { name: string; count: number; literal: string };
+export type ScopedTag = { name: string; literal: string };
 export type TagGroup = 'all' | 'any' | 'none';
 export type QueryGroups = Record<TagGroup, string[]>;
 export type ScopedTags = {

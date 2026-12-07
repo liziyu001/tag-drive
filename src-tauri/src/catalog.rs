@@ -1,27 +1,37 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 
 mod fingerprint;
 pub(crate) mod identity;
 mod reconcile;
+mod search;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use serde::Serialize;
 
-use crate::tag_search::{TagQuery, tag_literal};
+use crate::tag_search::TagQuery;
 
 pub type Result<T> = std::result::Result<T, String>;
 const CATALOG_VERSION: i64 = 4;
 
-const SEARCHABLE_SCOPE: &str = "(i.path = ?1 OR (i.path >= ?2 AND i.path < ?3))
-    AND i.id NOT IN (SELECT id FROM unavailable_items)";
-
 #[derive(Serialize)]
 pub struct ScopedTag {
     pub name: String,
-    pub count: i64,
     pub literal: String,
+}
+
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct SearchTotals {
+    pub files: usize,
+    pub folders: usize,
+}
+
+#[derive(Serialize)]
+pub(crate) struct TagAssignment {
+    pub name: String,
+    pub explicit: bool,
+    pub inherited_from: Vec<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -34,6 +44,7 @@ pub struct Scan {
     pub unreadable: usize,
 }
 
+#[derive(Clone)]
 pub struct Item {
     pub path: PathBuf,
     pub folder: bool,
@@ -44,28 +55,7 @@ impl Item {
     pub fn filesystem_identity(&self) -> Result<Option<Vec<u8>>> {
         identity::read(&self.path).map_err(error)
     }
-
-    #[cfg(windows)]
-    pub(crate) fn mount_tag_key(&self, id: i64) -> MountTagKey {
-        use sha2::{Digest, Sha256};
-
-        let path = path_key(&self.path);
-        let mut hash = Sha256::new();
-        hash.update([u8::from(self.folder)]);
-        hash.update((path.len() as u64).to_le_bytes());
-        hash.update(path);
-        if let Some(identity) = &self.known_identity {
-            hash.update(identity);
-        }
-        let mut key = [0; 40];
-        key[..8].copy_from_slice(&id.to_le_bytes());
-        key[8..].copy_from_slice(&hash.finalize());
-        key
-    }
 }
-
-#[cfg(windows)]
-pub(crate) type MountTagKey = [u8; 40];
 
 impl Scope {
     pub fn open(path: &Path) -> Result<Self> {
@@ -168,56 +158,29 @@ pub struct HistoryEntry {
 }
 
 impl Catalog {
-    #[cfg(windows)]
-    pub(crate) fn mounted_tag_item(database: &Path, key: MountTagKey) -> Result<Item> {
-        let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(error)?;
-        let id = i64::from_le_bytes(key[..8].try_into().expect("mount key contains an item ID"));
-        let record: Option<(Vec<u8>, bool, Option<Vec<u8>>)> = connection
-            .query_row(
-                "SELECT path, is_folder, identity FROM items WHERE id = ?1",
-                [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-            .map_err(error)?;
-        let stale = "The mounted item no longer matches its catalog record. Remount the search and try again.";
-        let (path, folder, known_identity) = record.ok_or(stale)?;
-        let item = Item {
-            path: path_from_key(path)?,
-            folder,
-            known_identity,
-        };
-        if item.mount_tag_key(id) != key {
-            return Err(stale.into());
-        }
-        Ok(item)
-    }
-
+    #[cfg(test)]
     pub(crate) fn existing_tags(database: &Path, item: &Item) -> Result<Vec<String>> {
         Self::existing_batch_tags(database, std::slice::from_ref(item))
     }
 
+    #[cfg(test)]
     pub(crate) fn existing_batch_tags(database: &Path, items: &[Item]) -> Result<Vec<String>> {
-        match fs::metadata(database) {
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(issue) => return Err(error(issue)),
-        }
-        let mut connection =
-            Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
-                .map_err(error)?;
+        Ok(Self::read_assignments(database, items)?
+            .into_iter()
+            .map(|tag| tag.name)
+            .collect())
+    }
+
+    pub(crate) fn read_assignments(database: &Path, items: &[Item]) -> Result<Vec<TagAssignment>> {
+        let Some(mut connection) = open_read_only(database)? else {
+            return Ok(Vec::new());
+        };
         let snapshot = connection.transaction().map_err(error)?;
-        let version: i64 = snapshot
-            .pragma_query_value(None, "user_version", |row| row.get(0))
-            .map_err(error)?;
-        let mut tags = BTreeSet::new();
-        for item in items {
-            if let Some(id) = existing_tag_item(&snapshot, item, version)? {
-                tags.extend(tags_for(&snapshot, id)?);
-            }
-        }
-        Ok(tags.into_iter().collect())
+        assignments_for(&snapshot, items)
+    }
+
+    pub(crate) fn assignments(&self, items: &[Item]) -> Result<Vec<TagAssignment>> {
+        assignments_for(&self.0, items)
     }
 
     pub fn open(path: &Path) -> Result<Self> {
@@ -279,6 +242,11 @@ impl Catalog {
                 )
                 .map_err(error)?;
         }
+        transaction
+            .execute_batch(
+                "CREATE INDEX IF NOT EXISTS item_tags_by_tag ON item_tags (tag_id, item_id);",
+            )
+            .map_err(error)?;
         transaction.commit().map_err(error)?;
         connection
             .execute_batch("CREATE TEMP TABLE unavailable_items (id INTEGER PRIMARY KEY);")
@@ -294,96 +262,16 @@ impl Catalog {
         Ok(tags)
     }
 
-    pub fn scoped_tag_list(&mut self, scope: &Scope) -> Result<Vec<ScopedTag>> {
-        self.reconcile(scope)?;
-        let mut statement = self
-            .0
-            .prepare(&format!(
-                "SELECT t.name, COUNT(*)
-             FROM items i
-             JOIN item_tags a ON a.item_id = i.id
-             JOIN tags t ON t.id = a.tag_id
-             WHERE {SEARCHABLE_SCOPE}
-             GROUP BY t.id ORDER BY t.name"
-            ))
-            .map_err(error)?;
-        statement
-            .query_map(scope.bounds(), |row| {
-                let name: String = row.get(0)?;
-                Ok(ScopedTag {
-                    literal: tag_literal(&name),
-                    name,
-                    count: row.get(1)?,
-                })
-            })
-            .map_err(error)?
-            .collect::<rusqlite::Result<_>>()
-            .map_err(error)
-    }
-
-    pub fn search(&self, scope: &Scope, query: &TagQuery) -> Result<Vec<(i64, Item)>> {
-        let [root, prefix, limit] = scope.bounds();
-
-        let mut statement = self
-            .0
-            .prepare(&format!(
-                "SELECT i.id, i.path, i.is_folder, i.identity FROM items i
-             WHERE {SEARCHABLE_SCOPE}
-               AND NOT EXISTS (
-                 SELECT 1 FROM json_each(?4) required
-                 WHERE NOT EXISTS (
-                   SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
-                   WHERE a.item_id = i.id AND t.name = required.value
-                 )
-               )
-               AND (json_array_length(?5) = 0 OR EXISTS (
-                 SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
-                 JOIN json_each(?5) choice ON t.name = choice.value
-                 WHERE a.item_id = i.id
-               ))
-               AND NOT EXISTS (
-                 SELECT 1 FROM item_tags a JOIN tags t ON t.id = a.tag_id
-                 JOIN json_each(?6) excluded ON t.name = excluded.value
-                 WHERE a.item_id = i.id
-               )
-             ORDER BY i.path",
-            ))
-            .map_err(error)?;
-
-        let parameters = params![
-            root,
-            prefix,
-            limit,
-            serde_json::to_string(&query.all).map_err(error)?,
-            serde_json::to_string(&query.any).map_err(error)?,
-            serde_json::to_string(&query.none).map_err(error)?
-        ];
-        let mut rows = statement.query(parameters).map_err(error)?;
-        let mut matches = Vec::new();
-        while let Some(row) = rows.next().map_err(error)? {
-            let key: Vec<u8> = row.get(1).map_err(error)?;
-            matches.push((
-                row.get(0).map_err(error)?,
-                Item {
-                    path: path_from_key(key)?,
-                    folder: row.get(2).map_err(error)?,
-                    known_identity: row.get(3).map_err(error)?,
-                },
-            ));
-        }
-        Ok(matches)
-    }
-
     pub fn run_search(
         &mut self,
         scope: &Scope,
         expression: &str,
         edit_id: Option<i64>,
-    ) -> Result<usize> {
+    ) -> Result<SearchTotals> {
         let expression = expression.trim();
         let query = TagQuery::parse(expression)?;
         self.reconcile(scope)?;
-        let count = self.search(scope, &query)?.len();
+        let totals = self.count_matches(scope, &query)?;
         let tx = self
             .0
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -415,7 +303,7 @@ impl Catalog {
             .map_err(error)?;
         }
         tx.commit().map_err(error)?;
-        Ok(count)
+        Ok(totals)
     }
 
     pub fn search_history(&self) -> Result<Vec<HistoryEntry>> {
@@ -443,20 +331,7 @@ impl Catalog {
     }
 
     pub fn edit_tag(&mut self, item: &Item, tag: &str, add: bool) -> Result<Vec<String>> {
-        let tag = tag_name(tag)?;
-        let tx = self
-            .0
-            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-            .map_err(error)?;
-        let item_id = resolve_tag_item(&tx, item, false)?;
-        if add {
-            assign(&tx, item_id, ensure_tag(&tx, tag)?)?;
-        } else {
-            tx.execute("DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = (SELECT id FROM tags WHERE name = ?2)", params![item_id, tag]).map_err(error)?;
-        }
-        let tags = tags_for(&tx, item_id)?;
-        tx.commit().map_err(error)?;
-        Ok(tags)
+        self.edit_batch_tag(std::slice::from_ref(item), tag, add)
     }
 
     pub(crate) fn add_quick_tag(&mut self, items: &[Item], tag: &str) -> Result<()> {
@@ -485,24 +360,6 @@ impl Catalog {
         }
         tx.commit().map_err(error)?;
         Ok(tags.into_iter().collect())
-    }
-
-    pub fn recursive_apply(&mut self, folder: &Item, tag: &str) -> Result<(usize, Vec<String>)> {
-        if !folder.folder {
-            return Err("Recursive apply needs a folder.".into());
-        }
-        let tag = tag_name(tag)?;
-        let tx = self.0.transaction().map_err(error)?;
-        let tag_id = ensure_tag(&tx, tag)?;
-        let scan = walk(&folder.path, |path, is_folder| {
-            assign(&tx, ensure_item(&tx, path, is_folder)?, tag_id)
-        })?;
-        if scan.unreadable > 0 || scan.folders == 0 {
-            return Err("The whole folder could not be read. No tags were changed.".into());
-        }
-        let tags = tags_for(&tx, ensure_item(&tx, &folder.path, true)?)?;
-        tx.commit().map_err(error)?;
-        Ok((scan.files + scan.folders, tags))
     }
 }
 
@@ -534,41 +391,116 @@ fn assign(tx: &Transaction<'_>, item: i64, tag: i64) -> Result<()> {
 
 fn apply_batch_tag(tx: &Transaction<'_>, items: &[Item], tag: &str, add: bool) -> Result<Vec<i64>> {
     let tag = tag_name(tag)?;
-    let tag_id = if add {
-        Some(ensure_tag(tx, tag)?)
-    } else {
-        tx.query_row("SELECT id FROM tags WHERE name = ?1", [tag], |row| {
-            row.get(0)
-        })
-        .optional()
-        .map_err(error)?
-    };
-    let mut ids = Vec::with_capacity(items.len());
+    let mut targets = Vec::with_capacity(items.len());
     for item in items {
-        let id = if add {
-            resolve_tag_item(tx, item, true).map(Some)
-        } else {
-            verify_tag_identity(item).and_then(|_| existing_tag_item(tx, item, CATALOG_VERSION))
+        let identity = verify_tag_identity(item)
+            .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
+        targets.push(Item {
+            known_identity: identity,
+            ..item.clone()
+        });
+    }
+    let mut ids = Vec::with_capacity(items.len());
+    if add {
+        let tag_id = ensure_tag(tx, tag)?;
+        targets.sort_by_key(|item| item.path.ancestors().count());
+        for item in &targets {
+            if inherited_tag(tx, &item.path, tag_id)? {
+                if let Some(id) = existing_tag_item(tx, item, CATALOG_VERSION)? {
+                    ids.push(id);
+                }
+                continue;
+            }
+            let id = resolve_tag_item(tx, item)
+                .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
+            assign(tx, id, tag_id)?;
+            if item.folder {
+                prune_assignments(tx, &item.path, tag_id)?;
+            }
+            ids.push(id);
         }
-        .map_err(|issue| format!("{}\n{issue}", crate::display_path(&item.path)))?;
-        let Some(id) = id else { continue };
-        if let Some(tag_id) = tag_id {
-            if add {
-                assign(tx, id, tag_id)?;
-            } else {
-                tx.execute(
-                    "DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = ?2",
-                    params![id, tag_id],
-                )
-                .map_err(error)?;
+    } else {
+        for item in &targets {
+            if let Some(id) = existing_tag_item(tx, item, CATALOG_VERSION)? {
+                tx.execute("DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = (SELECT id FROM tags WHERE name = ?2)", params![id, tag]).map_err(error)?;
+                ids.push(id);
             }
         }
-        ids.push(id);
     }
     Ok(ids)
 }
 
-fn path_key(path: &Path) -> Vec<u8> {
+fn inherited_tag(connection: &Connection, path: &Path, tag: i64) -> Result<bool> {
+    let mut statement = connection
+        .prepare_cached(
+            "SELECT i.identity FROM items i JOIN item_tags a ON a.item_id = i.id
+         WHERE i.path = ?1 AND i.is_folder AND a.tag_id = ?2",
+        )
+        .map_err(error)?;
+    for ancestor in path.ancestors().skip(1).filter(|part| part.is_absolute()) {
+        let identity: Option<Option<Vec<u8>>> = statement
+            .query_row(params![path_key(ancestor), tag], |row| row.get(0))
+            .optional()
+            .map_err(error)?;
+        if identity.is_some_and(|identity| valid_source(ancestor, true, identity.as_deref())) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn valid_source(path: &Path, folder: bool, identity: Option<&[u8]>) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|metadata| {
+        !is_link(&metadata)
+            && if folder {
+                metadata.is_dir()
+            } else {
+                metadata.is_file()
+            }
+    }) && identity.is_none_or(|known| {
+        self::identity::read(path).is_ok_and(|actual| actual.as_deref() == Some(known))
+    })
+}
+
+fn prune_assignments(tx: &Transaction<'_>, folder: &Path, tag: i64) -> Result<()> {
+    let [root, prefix, limit] = Scope(folder.to_owned()).bounds();
+    let mut statement = tx
+        .prepare_cached(
+            "SELECT i.id, i.path, i.is_folder, i.identity FROM items i
+         JOIN item_tags a ON a.item_id = i.id
+         WHERE a.tag_id = ?1 AND i.path >= ?2 AND i.path < ?3 AND i.path <> ?4",
+        )
+        .map_err(error)?;
+    let mut rows = statement
+        .query(params![tag, prefix, limit, root])
+        .map_err(error)?;
+    let mut verified = Vec::new();
+    while let Some(row) = rows.next().map_err(error)? {
+        let path = path_from_key(row.get(1).map_err(error)?)?;
+        let is_folder = row.get(2).map_err(error)?;
+        let identity: Option<Vec<u8>> = row.get(3).map_err(error)?;
+        if let Some(identity) = identity
+            && valid_source(&path, is_folder, Some(&identity))
+            && path
+                .ancestors()
+                .skip(1)
+                .take_while(|parent| *parent != folder)
+                .all(|parent| crate::archive_picker::check_path(parent).is_ok())
+        {
+            verified.push(row.get::<_, i64>(0).map_err(error)?);
+        }
+    }
+    drop(rows);
+    let mut delete = tx
+        .prepare_cached("DELETE FROM item_tags WHERE item_id = ?1 AND tag_id = ?2")
+        .map_err(error)?;
+    for id in verified {
+        delete.execute(params![id, tag]).map_err(error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn path_key(path: &Path) -> Vec<u8> {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
@@ -581,7 +513,7 @@ fn path_key(path: &Path) -> Vec<u8> {
     path.as_os_str().as_encoded_bytes().to_vec()
 }
 
-fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
+pub(crate) fn path_from_key(key: Vec<u8>) -> Result<PathBuf> {
     #[cfg(windows)]
     {
         use std::{ffi::OsString, os::windows::ffi::OsStringExt};
@@ -671,6 +603,9 @@ fn quick_tag_moved_item(connection: &Connection, item: &Item) -> Result<Option<i
 }
 
 fn verify_tag_identity(item: &Item) -> Result<Option<Vec<u8>>> {
+    if !valid_source(&item.path, item.folder, None) {
+        return Err("The selected item is no longer available. Select it again.".into());
+    }
     let identity = item.filesystem_identity()?;
     if item.known_identity.is_some() && item.known_identity != identity {
         return Err("The selected item changed. Select it again.".into());
@@ -678,9 +613,8 @@ fn verify_tag_identity(item: &Item) -> Result<Option<Vec<u8>>> {
     Ok(identity)
 }
 
-fn resolve_tag_item(tx: &Transaction<'_>, item: &Item, follow_move: bool) -> Result<i64> {
-    let identity = verify_tag_identity(item)?;
-    if follow_move && let Some(moved) = quick_tag_moved_item(tx, item)? {
+fn resolve_tag_item(tx: &Transaction<'_>, item: &Item) -> Result<i64> {
+    if let Some(moved) = quick_tag_moved_item(tx, item)? {
         tx.execute(
             "UPDATE items SET path = ?1 WHERE id = ?2",
             params![path_key(&item.path), moved],
@@ -688,7 +622,7 @@ fn resolve_tag_item(tx: &Transaction<'_>, item: &Item, follow_move: bool) -> Res
         .map_err(error)?;
         return Ok(moved);
     }
-    ensure_item_with_identity(tx, &item.path, item.folder, identity)
+    ensure_item_with_identity(tx, &item.path, item.folder, item.known_identity.clone())
 }
 
 fn ensure_item(tx: &Transaction<'_>, path: &Path, folder: bool) -> Result<i64> {
@@ -741,6 +675,82 @@ fn tags_for(connection: &Connection, item_id: i64) -> Result<Vec<String>> {
         .map_err(error)?
         .collect::<rusqlite::Result<_>>()
         .map_err(error)
+}
+
+fn open_read_only(path: &Path) -> Result<Option<Connection>> {
+    match fs::metadata(path) {
+        Ok(_) => Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map(Some)
+            .map_err(error),
+        Err(issue) if issue.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(issue) => Err(error(issue)),
+    }
+}
+
+fn catalog_version(connection: &Connection) -> Result<i64> {
+    connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(error)
+}
+
+fn assignments_for(connection: &Connection, items: &[Item]) -> Result<Vec<TagAssignment>> {
+    let version = catalog_version(connection)?;
+    if version == 0 {
+        return Ok(Vec::new());
+    }
+    let mut assignments = BTreeMap::<String, (bool, BTreeSet<String>)>::new();
+    let mut ancestors = BTreeSet::new();
+    for item in items {
+        if let Some(id) = existing_tag_item(connection, item, version)? {
+            for name in tags_for(connection, id)? {
+                assignments.entry(name).or_default().0 = true;
+            }
+        }
+        ancestors.extend(
+            item.path
+                .ancestors()
+                .skip(1)
+                .filter(|part| part.is_absolute()),
+        );
+    }
+    let identity_column = if version >= 3 { "i.identity" } else { "NULL" };
+    let mut statement = connection
+        .prepare_cached(&format!(
+            "SELECT t.name, {identity_column} FROM items i JOIN item_tags a ON a.item_id = i.id
+         JOIN tags t ON t.id = a.tag_id WHERE i.path = ?1 AND i.is_folder"
+        ))
+        .map_err(error)?;
+    for path in ancestors {
+        let mut rows = statement.query([path_key(path)]).map_err(error)?;
+        let Some(first) = rows.next().map_err(error)? else {
+            continue;
+        };
+        let identity: Option<Vec<u8>> = first.get(1).map_err(error)?;
+        if !valid_source(path, true, identity.as_deref()) {
+            continue;
+        }
+        let source = crate::display_path(path);
+        let mut name: String = first.get(0).map_err(error)?;
+        loop {
+            assignments
+                .entry(name)
+                .or_default()
+                .1
+                .insert(source.clone());
+            let Some(row) = rows.next().map_err(error)? else {
+                break;
+            };
+            name = row.get(0).map_err(error)?;
+        }
+    }
+    Ok(assignments
+        .into_iter()
+        .map(|(name, (explicit, sources))| TagAssignment {
+            name,
+            explicit,
+            inherited_from: sources.into_iter().collect(),
+        })
+        .collect())
 }
 
 pub fn error(error: impl std::fmt::Display) -> String {

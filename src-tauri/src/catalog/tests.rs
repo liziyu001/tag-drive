@@ -1,9 +1,9 @@
 use std::fs;
 
-use super::{Catalog, Scope};
+use super::{Catalog, Scope, SearchTotals};
 
 #[test]
-fn scoped_tag_list_counts_direct_assignments_in_the_open_tree() {
+fn scoped_tag_list_includes_ancestor_tags_and_excludes_siblings() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().join("archive");
     let folder = root.join("日本映画");
@@ -34,23 +34,20 @@ fn scoped_tag_list_counts_direct_assignments_in_the_open_tree() {
             .scoped_tag_list(&inner)
             .unwrap()
             .into_iter()
-            .map(|entry| (entry.name, entry.count))
+            .map(|entry| entry.name)
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        list(&mut catalog),
-        [("Rare".into(), 1), ("rare".into(), 1), ("珍藏".into(), 2)]
-    );
+    assert_eq!(list(&mut catalog), ["Rare", "parent", "rare", "珍藏"]);
     catalog
         .edit_tag(&inner.item(&film).unwrap(), "rare", false)
         .unwrap();
-    assert_eq!(list(&mut catalog), [("Rare".into(), 1), ("珍藏".into(), 2)]);
+    assert_eq!(list(&mut catalog), ["Rare", "parent", "珍藏"]);
 
     let disconnected = root.join("disconnected");
     fs::rename(&folder, &disconnected).unwrap();
     assert!(list(&mut catalog).is_empty());
     fs::rename(&disconnected, &folder).unwrap();
-    assert_eq!(list(&mut catalog), [("Rare".into(), 1), ("珍藏".into(), 2)]);
+    assert_eq!(list(&mut catalog), ["Rare", "parent", "珍藏"]);
 }
 
 #[cfg(windows)]
@@ -81,7 +78,7 @@ fn identity_recovery_follows_a_moved_folder_and_its_files_past_replacements() {
         .search(&scope, &TagQuery::parse("+move").unwrap())
         .unwrap()
         .into_iter()
-        .map(|(_, item)| item.path)
+        .map(|item| item.path)
         .collect();
     assert_eq!(paths.len(), 2);
     assert!(paths.contains(&new.canonicalize().unwrap()));
@@ -157,10 +154,28 @@ fn search_history_migrates_an_existing_catalog_and_records_successful_queries() 
     drop(original);
 
     let mut catalog = Catalog::open(&database).unwrap();
-    assert_eq!(catalog.run_search(&scope, "  +珍藏  ", None).unwrap(), 1);
-    assert_eq!(catalog.run_search(&scope, "|missing", None).unwrap(), 0);
+    assert_eq!(
+        catalog.run_search(&scope, "  +珍藏  ", None).unwrap(),
+        SearchTotals {
+            files: 1,
+            folders: 0
+        }
+    );
+    assert_eq!(
+        catalog.run_search(&scope, "|missing", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 0
+        }
+    );
     assert!(catalog.run_search(&scope, "+", None).is_err());
-    assert_eq!(catalog.run_search(&scope, "+珍藏", None).unwrap(), 1);
+    assert_eq!(
+        catalog.run_search(&scope, "+珍藏", None).unwrap(),
+        SearchTotals {
+            files: 1,
+            folders: 0
+        }
+    );
     drop(catalog);
 
     let reopened = Catalog::open(&database).unwrap();
@@ -193,13 +208,37 @@ fn search_history_reruns_in_scope_edits_safely_and_removes_only_history() {
     catalog.edit_tag(&child_item, "珍藏", true).unwrap();
     catalog.edit_tag(&sibling_item, "珍藏", true).unwrap();
 
-    assert_eq!(catalog.run_search(&outer, "+珍藏", None).unwrap(), 2);
+    assert_eq!(
+        catalog.run_search(&outer, "+珍藏", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 2
+        }
+    );
     let saved = catalog.search_history().unwrap()[0].id;
-    assert_eq!(catalog.run_search(&inner, "-duplicate", None).unwrap(), 1);
-    assert_eq!(catalog.run_search(&inner, "+珍藏", None).unwrap(), 1);
+    assert_eq!(
+        catalog.run_search(&inner, "-duplicate", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 1
+        }
+    );
+    assert_eq!(
+        catalog.run_search(&inner, "+珍藏", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 1
+        }
+    );
     assert_eq!(catalog.search_history().unwrap()[0].id, saved);
     catalog.edit_tag(&child_item, "珍藏", false).unwrap();
-    assert_eq!(catalog.run_search(&inner, "+珍藏", None).unwrap(), 0);
+    assert_eq!(
+        catalog.run_search(&inner, "+珍藏", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 0
+        }
+    );
 
     assert!(catalog.run_search(&inner, "+", Some(saved)).is_err());
     assert_eq!(catalog.search_history().unwrap()[0].expression, "+珍藏");
@@ -213,7 +252,10 @@ fn search_history_reruns_in_scope_edits_safely_and_removes_only_history() {
         catalog
             .run_search(&inner, "-duplicate", Some(saved))
             .unwrap(),
-        1
+        SearchTotals {
+            files: 0,
+            folders: 1
+        }
     );
     let merged = catalog.search_history().unwrap();
     assert_eq!(merged.len(), 1);
@@ -277,54 +319,70 @@ fn catalog_preserves_direct_tags_across_scopes_and_restarts() {
     assert_eq!(fs::read(&file).unwrap(), b"archive fixture");
 }
 
+#[cfg(windows)]
 #[test]
-fn recursive_apply_is_one_time_and_keeps_assignments_independent() {
+fn folder_assignment_prunes_verified_duplicates_and_covers_new_files() {
+    use crate::tag_search::TagQuery;
     let fixture = tempfile::tempdir().unwrap();
     let archive = fixture.path().join("archive");
-    let branch = archive.join("日本映画");
-    let nested = branch.join("修復版");
-    let sibling = archive.join("photos");
-    fs::create_dir_all(&nested).unwrap();
-    fs::create_dir(&sibling).unwrap();
-    let film = nested.join("Film 珍藏.mkv");
-    fs::write(&film, b"test").unwrap();
+    let folder = archive.join("Movies");
+    fs::create_dir_all(&folder).unwrap();
+    let film = folder.join("original.mkv");
+    let later = folder.join("later.mkv");
+    fs::write(&film, b"original").unwrap();
+    let scope = Scope::open(&archive).unwrap();
     let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
-    let outer = Scope::open(&archive).unwrap();
-    let scope = Scope::open(&branch).unwrap();
-    let root = scope.item(&branch).unwrap();
-    let (count, tags) = catalog.recursive_apply(&root, "珍藏").unwrap();
-    assert_eq!(count, 3);
-    assert_eq!(tags, ["珍藏"]);
-    assert_eq!(catalog.recursive_apply(&root, "珍藏").unwrap().0, 3);
-
-    let file = scope.item(&film).unwrap();
-    assert_eq!(catalog.track(&file).unwrap(), ["珍藏"]);
-    assert!(catalog.edit_tag(&file, "珍藏", false).unwrap().is_empty());
-    assert_eq!(
-        catalog.track(&scope.item(&nested).unwrap()).unwrap(),
-        ["珍藏"]
-    );
-    let later = nested.join("later.mkv");
+    let folder = scope.item(&folder).unwrap();
+    let film = scope.item(&film).unwrap();
+    catalog.edit_tag(&film, "video", true).unwrap();
+    catalog.edit_tag(&film, "rare", true).unwrap();
+    catalog.edit_tag(&folder, "video", true).unwrap();
+    assert_eq!(catalog.track(&film).unwrap(), ["rare"]);
     fs::write(&later, b"new").unwrap();
-    for path in [&archive, &sibling, &later] {
-        assert!(
-            catalog
-                .track(&outer.item(path).unwrap())
-                .unwrap()
-                .is_empty()
-        );
-    }
+    let later = scope.item(&later).unwrap();
+    catalog.edit_tag(&later, "video", true).unwrap();
+    let records: i64 = catalog
+        .0
+        .query_row("SELECT COUNT(*) FROM items", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(records, 2);
+    let tags = catalog.assignments(&[later]).unwrap();
+    assert_eq!(tags[0].name, "video");
+    assert!(!tags[0].explicit);
+    assert_eq!(tags[0].inherited_from, [crate::display_path(&folder.path)]);
+    assert_eq!(
+        catalog.run_search(&scope, "|video |rare", None).unwrap(),
+        SearchTotals {
+            files: 2,
+            folders: 1
+        }
+    );
+    assert_eq!(
+        catalog
+            .search(&scope, &TagQuery::parse("+video").unwrap())
+            .unwrap()
+            .len(),
+        3
+    );
+    catalog.edit_tag(&folder, "video", false).unwrap();
+    assert!(
+        catalog
+            .search(&scope, &TagQuery::parse("+video").unwrap())
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
-fn recursive_apply_rolls_back_and_rejects_missing_roots() {
+fn folder_batch_rolls_back_if_a_later_assignment_fails() {
     let fixture = tempfile::tempdir().unwrap();
     let root = fixture.path().join("archive");
-    fs::create_dir(&root).unwrap();
+    let folder = root.join("folder");
+    fs::create_dir_all(&folder).unwrap();
     let leaf = root.join("file");
     fs::write(&leaf, b"data").unwrap();
     let scope = Scope::open(&root).unwrap();
-    let item = scope.item(&root).unwrap();
+    let items = [scope.item(&folder).unwrap(), scope.item(&leaf).unwrap()];
     let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
     catalog
         .0
@@ -335,7 +393,7 @@ fn recursive_apply_rolls_back_and_rejects_missing_roots() {
         .unwrap();
     assert!(
         catalog
-            .recursive_apply(&item, "fixture")
+            .add_quick_tag(&items, "fixture")
             .unwrap_err()
             .contains("fixture failure")
     );
@@ -348,19 +406,148 @@ fn recursive_apply_rolls_back_and_rejects_missing_roots() {
             .unwrap();
         assert_eq!(count, 0);
     }
-    fs::remove_file(&leaf).unwrap();
-    fs::remove_dir(&root).unwrap();
-    assert!(
-        catalog
-            .recursive_apply(&item, "fixture")
-            .unwrap_err()
-            .contains("could not be read")
+}
+
+#[test]
+fn folder_save_does_not_materialize_a_large_subtree() {
+    let fixture = tempfile::tempdir().unwrap();
+    let folder = fixture.path().join("archive");
+    fs::create_dir(&folder).unwrap();
+    for number in 0..10_000 {
+        fs::File::create(folder.join(format!("{number}.jpg"))).unwrap();
+    }
+    let scope = Scope::open(&folder).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog
+        .edit_tag(&scope.item(&folder).unwrap(), "photos", true)
+        .unwrap();
+    let counts: (i64, i64) = catalog
+        .0
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM items), (SELECT COUNT(*) FROM item_tags)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (1, 1));
+}
+
+#[cfg(windows)]
+#[test]
+fn pruning_preserves_a_displaced_descendant_assignment() {
+    let fixture = tempfile::tempdir().unwrap();
+    let folder = fixture.path().join("archive");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("original.txt");
+    fs::write(&path, b"original").unwrap();
+    let scope = Scope::open(&folder).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog
+        .edit_tag(&scope.item(&path).unwrap(), "video", true)
+        .unwrap();
+    let displaced = fixture.path().join("moved.txt");
+    fs::rename(&path, &displaced).unwrap();
+    fs::write(&path, b"replacement").unwrap();
+    catalog
+        .edit_tag(&scope.item(&folder).unwrap(), "video", true)
+        .unwrap();
+    let mut original = Scope::open(fixture.path())
+        .unwrap()
+        .item(&displaced)
+        .unwrap();
+    original.known_identity = original.filesystem_identity().unwrap();
+    assert_eq!(
+        Catalog::existing_tags(&fixture.path().join("catalog.sqlite3"), &original).unwrap(),
+        ["video"]
     );
 }
 
 #[cfg(windows)]
 #[test]
-fn recursive_apply_skips_directory_junctions() {
+fn locked_folder_keeps_a_known_readable_file_without_discovering_siblings() {
+    use std::{path::PathBuf, process::Command};
+
+    struct RestoreAccess {
+        path: PathBuf,
+        sid: String,
+    }
+    impl Drop for RestoreAccess {
+        fn drop(&mut self) {
+            let _ = Command::new("icacls.exe")
+                .arg(&self.path)
+                .args(["/remove:d", &self.sid])
+                .output();
+        }
+    }
+
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().join("archive");
+    let folder = root.join("private");
+    fs::create_dir_all(&folder).unwrap();
+    let known = folder.join("known.txt");
+    fs::write(&known, b"known").unwrap();
+    fs::write(folder.join("hidden.txt"), b"hidden").unwrap();
+    let scope = Scope::open(&root).unwrap();
+    let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog.track(&scope.item(&known).unwrap()).unwrap();
+    let user = Command::new("whoami.exe")
+        .args(["/user", "/fo", "csv", "/nh"])
+        .output()
+        .unwrap();
+    assert!(user.status.success());
+    let user = String::from_utf8_lossy(&user.stdout);
+    let sid = format!(
+        "*{}",
+        user.rsplit_once(',').unwrap().1.trim().trim_matches('"')
+    );
+    let restore = RestoreAccess {
+        path: folder.clone(),
+        sid,
+    };
+    let acl = Command::new("icacls.exe")
+        .arg(&folder)
+        .args(["/deny", &format!("{}:(RD)", restore.sid)])
+        .output()
+        .unwrap();
+    assert!(acl.status.success(), "{:?}", acl);
+    assert!(fs::read_dir(&folder).is_err());
+    assert!(fs::File::open(&known).is_ok());
+
+    catalog
+        .edit_tag(&scope.item(&folder).unwrap(), "video", true)
+        .unwrap();
+    assert_eq!(
+        catalog.run_search(&scope, "+video", None).unwrap(),
+        SearchTotals {
+            files: 1,
+            folders: 0
+        }
+    );
+    assert_eq!(
+        catalog.run_search(&scope, "", None).unwrap(),
+        SearchTotals {
+            files: 1,
+            folders: 1
+        }
+    );
+    let locked_scope = Scope::open(&folder).unwrap();
+    assert_eq!(
+        catalog.scoped_tag_list(&locked_scope).unwrap()[0].name,
+        "video"
+    );
+    drop(restore);
+    assert_eq!(
+        catalog.run_search(&scope, "+video", None).unwrap(),
+        SearchTotals {
+            files: 2,
+            folders: 1
+        }
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn inherited_search_skips_directory_junctions() {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
@@ -389,12 +576,15 @@ fn recursive_apply_skips_directory_junctions() {
     assert_eq!(scope.scan().unwrap().folders, 1);
     assert!(scope.item(&link.join("source.txt")).is_err());
     let mut catalog = Catalog::open(&fixture.path().join("catalog.sqlite3")).unwrap();
+    catalog
+        .edit_tag(&scope.item(&root).unwrap(), "fixture", true)
+        .unwrap();
     assert_eq!(
-        catalog
-            .recursive_apply(&scope.item(&root).unwrap(), "fixture")
-            .unwrap()
-            .0,
-        1
+        catalog.run_search(&scope, "+fixture", None).unwrap(),
+        SearchTotals {
+            files: 0,
+            folders: 1
+        }
     );
     assert!(
         catalog

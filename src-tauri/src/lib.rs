@@ -15,7 +15,9 @@ use std::{
     sync::Mutex,
 };
 
-use catalog::{Catalog, HistoryEntry, Item, Result, Scan, Scope, ScopedTag, error};
+use catalog::{
+    Catalog, HistoryEntry, Item, Result, Scan, Scope, ScopedTag, SearchTotals, TagAssignment, error,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -65,18 +67,12 @@ struct OpenDirectory {
 struct SelectedItem {
     path: String,
     folder: bool,
-    tags: Vec<String>,
+    tags: Vec<TagAssignment>,
     ancestors: Vec<String>,
 }
 
-#[derive(Serialize)]
-struct RecursiveResult {
-    selected: SelectedItem,
-    count: usize,
-}
-
 impl SelectedItem {
-    fn new(scope: &Scope, item: &Item, tags: Vec<String>) -> Self {
+    fn new(scope: &Scope, item: &Item, tags: Vec<TagAssignment>) -> Self {
         let mut ancestors: Vec<_> = item
             .path
             .ancestors()
@@ -238,7 +234,8 @@ async fn pick_item(
         session.check_selection(scope_id, request_id)?;
         let mut catalog = catalog(&app)?;
         catalog.reconcile(&scope)?;
-        let tags = catalog.track(&item)?;
+        catalog.track(&item)?;
+        let tags = catalog.assignments(std::slice::from_ref(&item))?;
         let details = SelectedItem::new(&scope, &item, tags);
         session.selected = Some(ActiveSelection::Single(item));
         Ok(Some(details))
@@ -279,7 +276,7 @@ async fn pick_archive_batch(
     scope_id: u64,
     request_id: u64,
     paths: Vec<String>,
-) -> Result<Vec<String>> {
+) -> Result<Vec<TagAssignment>> {
     let scope = app
         .state::<Mutex<Session>>()
         .lock()
@@ -289,7 +286,7 @@ async fn pick_archive_batch(
         let selected = capture_archive_batch(&scope, paths)?;
         let tags = match &selected {
             Some(ActiveSelection::Batch(items)) => {
-                Catalog::existing_batch_tags(&catalog_path(&app)?, items)?
+                Catalog::read_assignments(&catalog_path(&app)?, items)?
             }
             _ => Vec::new(),
         };
@@ -334,7 +331,8 @@ fn with_selected<T>(
 async fn edit_tag(app: AppHandle, name: String, add: bool) -> Result<SelectedItem> {
     background(move || {
         with_selected(&app, |catalog, scope, item| {
-            let tags = catalog.edit_tag(&item, &name, add)?;
+            catalog.edit_tag(&item, &name, add)?;
+            let tags = catalog.assignments(std::slice::from_ref(&item))?;
             Ok(SelectedItem::new(scope, &item, tags))
         })
     })
@@ -356,7 +354,11 @@ fn edit_archive_batch(
 }
 
 #[tauri::command]
-async fn edit_archive_batch_tag(app: AppHandle, name: String, add: bool) -> Result<Vec<String>> {
+async fn edit_archive_batch_tag(
+    app: AppHandle,
+    name: String,
+    add: bool,
+) -> Result<Vec<TagAssignment>> {
     background(move || {
         let state = app.state::<Mutex<Session>>();
         let session = state.lock().map_err(error)?;
@@ -367,21 +369,9 @@ async fn edit_archive_batch_tag(app: AppHandle, name: String, add: bool) -> Resu
         let Some(ActiveSelection::Batch(items)) = session.selected.as_ref() else {
             return Err("Select two or more items first.".into());
         };
-        edit_archive_batch(&mut catalog(&app)?, scope, items, &name, add)
-    })
-    .await
-}
-
-#[tauri::command]
-async fn recursive_apply(app: AppHandle, name: String) -> Result<RecursiveResult> {
-    background(move || {
-        with_selected(&app, |catalog, scope, item| {
-            let (count, tags) = catalog.recursive_apply(&item, &name)?;
-            Ok(RecursiveResult {
-                selected: SelectedItem::new(scope, &item, tags),
-                count,
-            })
-        })
+        let mut catalog = catalog(&app)?;
+        edit_archive_batch(&mut catalog, scope, items, &name, add)?;
+        catalog.assignments(items)
     })
     .await
 }
@@ -391,7 +381,7 @@ mod picker_tests {
     use super::*;
 
     #[test]
-    fn archive_batch_validates_scope_and_saves_only_selected_items() {
+    fn archive_batch_validates_scope_and_inherits_from_selected_folders() {
         let fixture = tempfile::tempdir().unwrap();
         let archive = fixture.path().join("archive");
         let folder = archive.join("資料");
@@ -420,13 +410,9 @@ mod picker_tests {
         let matches = catalog
             .search(&scope, &tag_search::TagQuery::parse("+珍藏").unwrap())
             .unwrap();
-        assert_eq!(matches.len(), 2);
-        assert!(matches.iter().any(|(_, item)| item.folder));
-        assert!(
-            !matches
-                .iter()
-                .any(|(_, item)| item.path.ends_with("child.txt"))
-        );
+        assert_eq!(matches.len(), 3);
+        assert!(matches.iter().any(|item| item.folder));
+        assert!(matches.iter().any(|item| item.path.ends_with("child.txt")));
 
         fs::remove_file(archive.join("映画.txt")).unwrap();
         assert!(edit_archive_batch(&mut catalog, &scope, &items, "invalid", true).is_err());
@@ -482,7 +468,7 @@ mod picker_tests {
         let shared = tag_search::TagQuery::parse("+shared").unwrap();
         let matches = catalog.search(&scope, &shared).unwrap();
         assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].1.path, unselected.path);
+        assert_eq!(matches[0].path, unselected.path);
         assert_eq!(
             edit_archive_batch(&mut catalog, &scope, &items, "first", false).unwrap(),
             ["second"]
@@ -492,7 +478,7 @@ mod picker_tests {
                 .search(&scope, &tag_search::TagQuery::parse("").unwrap())
                 .unwrap()
                 .len(),
-            3
+            5
         );
 
         fs::remove_file(&items[2].path).unwrap();
@@ -535,7 +521,11 @@ async fn save_recovery_fingerprint(app: AppHandle) -> Result<()> {
 }
 
 #[tauri::command]
-async fn run_search(app: AppHandle, expression: String, edit_id: Option<i64>) -> Result<usize> {
+async fn run_search(
+    app: AppHandle,
+    expression: String,
+    edit_id: Option<i64>,
+) -> Result<SearchTotals> {
     background(move || {
         let state = app.state::<Mutex<Session>>();
         let session = state.lock().map_err(error)?;
@@ -624,7 +614,6 @@ pub fn run() {
             pick_archive_batch,
             edit_tag,
             edit_archive_batch_tag,
-            recursive_apply,
             save_recovery_fingerprint,
             run_search,
             get_scoped_tags,

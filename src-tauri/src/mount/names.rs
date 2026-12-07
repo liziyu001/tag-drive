@@ -137,7 +137,6 @@ mod tests {
             (r"C:\E\Film.en.srt", false),
         ]
         .into_iter()
-        .enumerate()
         .collect();
         if reversed {
             items.reverse();
@@ -145,15 +144,10 @@ mod tests {
         let mut entries = project(
             items
                 .into_iter()
-                .map(|(id, (path, folder))| {
-                    (
-                        id as i64,
-                        Item {
-                            path: PathBuf::from(path),
-                            folder,
-                            known_identity: None,
-                        },
-                    )
+                .map(|(path, folder)| Item {
+                    path: PathBuf::from(path),
+                    folder,
+                    known_identity: None,
                 })
                 .collect(),
         );
@@ -188,7 +182,7 @@ mod tests {
                 parent: 0,
                 source: Some(Path::new(source).join(&name)),
                 source_identity: None,
-                tag_key: None,
+                tag_target: None,
             });
         }
         allocate_names(&mut entries);

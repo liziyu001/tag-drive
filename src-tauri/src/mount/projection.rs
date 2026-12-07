@@ -4,7 +4,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::catalog::{Item, MountTagKey};
+use super::tag_target;
+use crate::catalog::Item;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct ProjectedEntry {
@@ -12,7 +13,7 @@ pub(super) struct ProjectedEntry {
     pub parent: usize,
     pub source: Option<PathBuf>,
     pub source_identity: Option<Vec<u8>>,
-    pub tag_key: Option<MountTagKey>,
+    pub tag_target: Option<Vec<u8>>,
 }
 
 impl ProjectedEntry {
@@ -22,23 +23,25 @@ impl ProjectedEntry {
             parent: 0,
             source: None,
             source_identity: None,
-            tag_key: None,
+            tag_target: None,
         }
     }
 }
 
-pub(super) fn project(mut matches: Vec<(i64, Item)>) -> Vec<ProjectedEntry> {
-    matches
-        .sort_unstable_by(|(id_a, a), (id_b, b)| a.path.cmp(&b.path).then_with(|| id_a.cmp(id_b)));
+pub(super) fn project(mut matches: Vec<Item>) -> Vec<ProjectedEntry> {
+    matches.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    for item in &mut matches {
+        item.known_identity = item.filesystem_identity().ok().flatten();
+    }
     let folders: HashMap<&Path, usize> = matches
         .iter()
         .enumerate()
-        .filter(|(_, (_, item))| item.folder)
-        .map(|(index, (_, item))| (item.path.as_path(), index + 1))
+        .filter(|(_, item)| item.folder)
+        .map(|(index, item)| (item.path.as_path(), index + 1))
         .collect();
     let mut entries = Vec::with_capacity(matches.len() + 1);
     entries.push(ProjectedEntry::root());
-    entries.extend(matches.iter().map(|(id, item)| {
+    entries.extend(matches.iter().map(|item| {
         let parent = item
             .path
             .ancestors()
@@ -54,7 +57,7 @@ pub(super) fn project(mut matches: Vec<(i64, Item)>) -> Vec<ProjectedEntry> {
             parent,
             source: (!item.folder).then(|| item.path.clone()),
             source_identity: item.known_identity.clone(),
-            tag_key: Some(item.mount_tag_key(*id)),
+            tag_target: tag_target::encode(item),
         }
     }));
     entries
@@ -76,15 +79,12 @@ mod tests {
 
     use super::{ProjectedEntry, project};
 
-    fn item(path: &str, folder: bool) -> (i64, Item) {
-        (
-            1,
-            Item {
-                path: PathBuf::from(path),
-                folder,
-                known_identity: None,
-            },
-        )
+    fn item(path: &str, folder: bool) -> Item {
+        Item {
+            path: PathBuf::from(path),
+            folder,
+            known_identity: None,
+        }
     }
 
     fn mounted_path(entries: &[ProjectedEntry], mut index: usize) -> PathBuf {

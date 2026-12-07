@@ -33,7 +33,7 @@ fn matches(catalog: &Catalog, scope: &Scope) -> Vec<std::path::PathBuf> {
         .search(scope, &TagQuery::parse("+珍藏").unwrap())
         .unwrap()
         .into_iter()
-        .map(|(_, item)| item.path)
+        .map(|item| item.path)
         .collect()
 }
 

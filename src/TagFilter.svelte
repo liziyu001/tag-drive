@@ -130,7 +130,7 @@
       <p class="muted" role="status">No tags match that name.</p>
     {:else}
       <ul class="available" role="list" aria-label="Tags in this directory">
-        {#each matches as { name, count } (name)}
+        {#each matches as { name } (name)}
           <li>
             <button
               type="button"
@@ -140,12 +140,6 @@
                 change(operator, name, true, event.currentTarget)}
             >
               <span>{name}</span>
-              <span
-                class="muted"
-                title={`${count.toLocaleString()} items in the opened directory`}
-              >
-                {count.toLocaleString()}
-              </span>
             </button>
           </li>
         {/each}

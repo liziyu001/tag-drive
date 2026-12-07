@@ -72,16 +72,19 @@ fn mount_snapshot_serves_catalog_results_until_remount() {
     }
     fs::remove_file(&missing).unwrap();
 
-    let drive = mount_query(&database, &archive, "+keep").unwrap();
+    let drive = mount_query(&database, &archive, "+keep -excluded").unwrap();
     let root = drive.root().to_owned();
     let folder = root.join("日本映画");
-    let first_view = folder.join("Film.mkv");
-    let second_view = folder.join("Film (2).mkv");
+    let first_view = folder.join("video").join("cut A").join("Film.mkv");
+    let second_view = folder.join("video").join("cut B").join("Film.mkv");
     assert!(folder.is_dir());
-    assert!(!folder.join("video").exists());
-    assert_eq!(fs::read(folder.join("fILm.MKV")).unwrap(), b"0123456789");
+    assert!(folder.join("video").is_dir());
+    assert_eq!(
+        fs::read(first_view.with_file_name("fILm.MKV")).unwrap(),
+        b"0123456789"
+    );
     assert_eq!(fs::read(&second_view).unwrap(), b"other film");
-    assert!(fs::File::open(folder.join("珍藏.txt")).is_err());
+    assert!(fs::File::open(second_view.with_file_name("珍藏.txt")).is_err());
     let mut opened = fs::File::open(&first_view).unwrap();
     opened.seek(SeekFrom::Start(5)).unwrap();
     let mut tail = Vec::new();
@@ -98,9 +101,11 @@ fn mount_snapshot_serves_catalog_results_until_remount() {
     assert!(fs::remove_file(&first_view).is_err());
 
     catalog
-        .edit_tag(&scope.item(&first).unwrap(), "keep", false)
+        .edit_tag(&scope.item(&first).unwrap(), "excluded", true)
         .unwrap();
     assert_eq!(fs::read(&first_view).unwrap(), b"0123456789");
+    fs::write(right.join("Late.mkv"), b"new film").unwrap();
+    assert!(!second_view.with_file_name("Late.mkv").exists());
 
     let saved = second.with_file_name("original.mkv");
     fs::rename(&second, &saved).unwrap();
@@ -114,15 +119,40 @@ fn mount_snapshot_serves_catalog_results_until_remount() {
     drop(drive);
     assert!(!root.exists());
 
-    let new = mount_query(&database, &archive, "+keep").unwrap();
+    let new = mount_query(&database, &archive, "+keep -excluded").unwrap();
     let new_folder = new.root().join("日本映画");
     assert_eq!(
-        fs::read(new_folder.join("Film.mkv")).unwrap(),
+        fs::read(new_folder.join("video").join("cut B").join("Film.mkv")).unwrap(),
         b"other film"
     );
-    assert!(!new_folder.join("Film (2).mkv").exists());
+    assert!(
+        !new_folder
+            .join("video")
+            .join("cut A")
+            .join("Film.mkv")
+            .exists()
+    );
+    assert!(
+        new_folder
+            .join("video")
+            .join("cut B")
+            .join("Late.mkv")
+            .is_file()
+    );
     assert_eq!(fs::read(first).unwrap(), b"0123456789");
     drop(new);
+
+    let blank = mount_query(&database, &archive, "").unwrap();
+    let archive_view = blank.root().join("archive");
+    assert!(
+        archive_view
+            .join("日本映画")
+            .join("video")
+            .join("cut A")
+            .join("Film.mkv")
+            .is_file()
+    );
+    drop(blank);
 
     let empty = mount_query(&database, &archive, "+unmatched").unwrap();
     assert_eq!(fs::read_dir(empty.root()).unwrap().count(), 0);

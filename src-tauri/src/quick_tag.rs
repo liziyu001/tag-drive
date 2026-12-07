@@ -12,7 +12,7 @@ use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
 use crate::{
     archive_picker::check_path,
     background, catalog,
-    catalog::{Catalog, Item, Result, error},
+    catalog::{Catalog, Item, Result, TagAssignment, error},
     catalog_path, display_path,
 };
 
@@ -94,10 +94,10 @@ fn resolve_target(path: &Path) -> Result<Item> {
     Ok(item)
 }
 
-fn resolve_selection(path: &Path, database: &Path) -> Result<Item> {
+fn resolve_selection(path: &Path) -> Result<Item> {
     #[cfg(windows)]
     if path.is_absolute() && tag_target::is_projection(path)? {
-        let original = Catalog::mounted_tag_item(database, tag_target::read_key(path)?)?;
+        let original = tag_target::read_original(path)?;
         let item = resolve_target(&original.path)?;
         if item.folder != original.folder
             || (original.known_identity.is_some() && item.known_identity != original.known_identity)
@@ -106,7 +106,6 @@ fn resolve_selection(path: &Path, database: &Path) -> Result<Item> {
         }
         return Ok(item);
     }
-    let _ = database;
     resolve_target(path)
 }
 
@@ -125,14 +124,15 @@ fn revalidate(item: &Item) -> Result<()> {
 pub(crate) struct TargetDetails {
     name: String,
     path: String,
-    tags: Vec<String>,
+    tags: Vec<TagAssignment>,
+    folder: bool,
 }
 
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum SelectionDetails {
     Single(TargetDetails),
-    Batch { count: usize },
+    Batch { count: usize, includes_folder: bool },
 }
 
 #[tauri::command]
@@ -145,7 +145,7 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<SelectionDetails> {
         let mut seen = HashSet::new();
         let mut items = Vec::new();
         for path in paths {
-            let item = resolve_selection(path, &database)
+            let item = resolve_selection(path)
                 .map_err(|issue| format!("{}\n{issue}", display_path(path)))?;
             if seen.insert(item.path.clone()) {
                 items.push(item);
@@ -161,9 +161,13 @@ pub(crate) async fn load_quick_tag(app: AppHandle) -> Result<SelectionDetails> {
                     .to_string_lossy()
                     .into_owned(),
                 path: display_path(&item.path),
-                tags: Catalog::existing_tags(&database, item)?,
+                tags: Catalog::read_assignments(&database, std::slice::from_ref(item))?,
+                folder: item.folder,
             }),
-            _ => SelectionDetails::Batch { count: items.len() },
+            _ => SelectionDetails::Batch {
+                count: items.len(),
+                includes_folder: items.iter().any(|item| item.folder),
+            },
         };
         *state.items.lock().map_err(error)? = items;
         Ok(details)
@@ -231,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_tag_save_is_direct_and_visible_to_search() {
+    fn quick_tag_folder_covers_children_without_tracking_them() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("Archive");
         fs::create_dir(&root).unwrap();
@@ -248,8 +252,8 @@ mod tests {
         let scope = Scope::open(&root).unwrap();
         let query = TagQuery::parse("+珍藏").unwrap();
         let matches = catalog.search(&scope, &query).unwrap();
-        assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].1.path, item.path);
+        assert_eq!(matches.len(), 2);
+        assert!(matches.iter().any(|matched| matched.path == item.path));
     }
 
     #[test]
@@ -273,11 +277,11 @@ mod tests {
                 .search(&scope, &TagQuery::parse("+珍藏").unwrap())
                 .unwrap()
                 .len(),
-            2
+            3
         );
         fs::remove_file(folder.join("child.txt")).unwrap();
         fs::remove_dir(folder).unwrap();
-        // Confirm the unresolvable item rolls back the already-written first assignment.
+        // Confirm the stale selection produces no partial write.
         if cfg!(windows) {
             assert!(catalog.add_quick_tag(&items, "failed").is_err());
             assert!(
@@ -343,10 +347,10 @@ mod tests {
         );
         let scope = Scope::open(directory.path()).unwrap();
         let matches = catalog
-            .search(&scope, &TagQuery::parse("").unwrap())
+            .search(&scope, &TagQuery::parse("+previous").unwrap())
             .unwrap();
         assert_eq!(matches.len(), 1);
-        assert_eq!(matches[0].1.path, item.path);
+        assert_eq!(matches[0].path, item.path);
     }
 
     #[cfg(windows)]
@@ -386,9 +390,14 @@ mod tests {
         fs::write(&first, b"first").unwrap();
         fs::write(&second, b"second").unwrap();
         fs::write(folder.join("child.txt"), b"child").unwrap();
+        let component = "長".repeat(170);
+        let long_parent = archive.join(&component).join(&component).join(&component);
+        fs::create_dir_all(&long_parent).unwrap();
+        let long_path = long_parent.join("long.txt");
+        fs::write(&long_path, b"long").unwrap();
         let database = directory.path().join("catalog.sqlite3");
         let mut catalog = Catalog::open(&database).unwrap();
-        for path in [&first, &second, &folder] {
+        for path in [&first, &second, &folder, &long_path] {
             save(&mut catalog, &resolve_target(path).unwrap(), "mounted").unwrap();
         }
         let scope = Scope::open(&archive).unwrap();
@@ -399,19 +408,35 @@ mod tests {
             let unsuffixed = root.join("映画.txt");
             let suffixed = root.join("映画 (2).txt");
             let projected_folder = root.join("資料");
-            let root_error = resolve_selection(root, &database).err().unwrap();
+            let root_error = resolve_selection(root).err().unwrap();
             assert!(root_error.contains("no original item"), "{root_error}");
             assert_eq!(
-                resolve_selection(&unsuffixed, &database).unwrap().path,
+                resolve_selection(&unsuffixed).unwrap().path,
                 first.canonicalize().unwrap()
             );
+            assert_eq!(
+                resolve_selection(&root.join("long.txt")).unwrap().path,
+                long_path.canonicalize().unwrap()
+            );
             let selected = [
-                resolve_selection(&suffixed, &database).unwrap(),
-                resolve_selection(&projected_folder, &database).unwrap(),
+                resolve_selection(&suffixed).unwrap(),
+                resolve_selection(&projected_folder).unwrap(),
+                resolve_selection(&projected_folder.join("child.txt")).unwrap(),
             ];
             assert_eq!(selected[0].path, second.canonicalize().unwrap());
             assert_eq!(selected[1].path, folder.canonicalize().unwrap());
+            assert_eq!(
+                selected[2].path,
+                folder.join("child.txt").canonicalize().unwrap()
+            );
             catalog.add_quick_tag(&selected, "shortlist").unwrap();
+            assert!(
+                catalog
+                    .assignments(&selected[2..])
+                    .unwrap()
+                    .iter()
+                    .all(|tag| !tag.explicit)
+            );
             assert_eq!(fs::read(suffixed).unwrap(), b"second");
             assert!(projected_folder.is_dir());
             assert!(unsuffixed.is_file());
@@ -419,7 +444,7 @@ mod tests {
         let shortlist = catalog
             .search(&scope, &TagQuery::parse("+shortlist").unwrap())
             .unwrap();
-        assert_eq!(shortlist.len(), 2);
+        assert_eq!(shortlist.len(), 3);
         let drive =
             crate::mount::mount_catalog(&mut catalog, &scope, "+mounted -shortlist").unwrap();
         assert!(drive.root().join("映画.txt").is_file());

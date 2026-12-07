@@ -4,16 +4,16 @@
   import Folder from '@lucide/svelte/icons/folder';
   import Fingerprint from '@lucide/svelte/icons/fingerprint';
   import Plus from '@lucide/svelte/icons/plus';
-  import X from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
   import ArchivePathBar from './ArchivePathBar.svelte';
   import ArchiveTree from './ArchiveTree.svelte';
+  import TagChips, { type TagAssignment } from './TagChips.svelte';
   import { protectComposition } from './input';
 
   type Item = {
     path: string;
     folder: boolean;
-    tags: string[];
+    tags: TagAssignment[];
     ancestors: string[];
   };
   type Selection = { kind: 'file' | 'folder' } | { kind: 'path'; path: string };
@@ -32,7 +32,7 @@
     busy?: boolean;
   } = $props();
   let selected = $state<Item | null>(null);
-  let batchTags = $state.raw<string[]>([]);
+  let batchTags = $state.raw<TagAssignment[]>([]);
   let selectedPaths = $state.raw<string[]>([]);
   let previewPaths = $state.raw<string[] | null>(null);
   let queuedPaths: string[] | null = null;
@@ -117,7 +117,7 @@
     tree?.cancelReveal();
     pathIssue = '';
     await perform(async () => {
-      batchTags = await invoke<string[]>('pick_archive_batch', {
+      batchTags = await invoke<TagAssignment[]>('pick_archive_batch', {
         scopeId,
         requestId: ++requestId,
         paths,
@@ -135,7 +135,7 @@
         selected = await invoke<Item>('edit_tag', { name: tag, add });
         message = add ? 'Tag added.' : 'Tag removed.';
       } else {
-        batchTags = await invoke<string[]>('edit_archive_batch_tag', {
+        batchTags = await invoke<TagAssignment[]>('edit_archive_batch_tag', {
           name: tag,
           add,
         });
@@ -146,21 +146,6 @@
       }
       onCatalogChange();
       if (add) name = '';
-    });
-    await tick();
-    tagInput?.focus();
-  }
-
-  async function applyRecursively() {
-    await perform(async () => {
-      const result = await invoke<{ selected: Item; count: number }>(
-        'recursive_apply',
-        { name },
-      );
-      selected = result.selected;
-      onCatalogChange();
-      name = '';
-      message = `Tagged ${result.count.toLocaleString()} ${result.count === 1 ? 'item' : 'items'}.`;
     });
     await tick();
     tagInput?.focus();
@@ -214,22 +199,11 @@
 
   {#if selectedPaths.length}
     {#if tags.length}
-      <ul class="chips" aria-label="Assigned tags" role="list">
-        {#each tags as tag (tag)}
-          <li class="chip">
-            <span>{tag}</span>
-            <button
-              type="button"
-              class="chip-remove"
-              disabled={unavailable}
-              aria-label={`Remove ${tag}`}
-              onclick={() => editTag(tag, false)}
-            >
-              <X size={16} aria-hidden="true" />
-            </button>
-          </li>
-        {/each}
-      </ul>
+      <TagChips
+        {tags}
+        disabled={unavailable}
+        onRemove={(tag) => editTag(tag, false)}
+      />
     {:else}
       <p class="muted">No tags assigned.</p>
     {/if}
@@ -258,18 +232,7 @@
         </button>
       </div>
     </form>
-    {#if selected?.folder}
-      <div>
-        <button
-          type="button"
-          class="btn app-button"
-          disabled={unavailable || !name.trim()}
-          onclick={applyRecursively}
-        >
-          Recursive apply
-        </button>
-      </div>
-    {:else if selected}
+    {#if selected && !selected.folder}
       <div>
         <button
           type="button"
@@ -320,37 +283,5 @@
 
   .path {
     font-size: 0.875rem;
-  }
-
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-  }
-
-  .chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    max-width: 100%;
-    padding-inline-start: 0.75rem;
-    border: 1px solid var(--app-border);
-    border-radius: var(--app-radius);
-    background: var(--app-tint);
-    overflow-wrap: anywhere;
-  }
-
-  .chip-remove {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 2rem;
-    min-height: 2rem;
-    border-radius: var(--app-radius);
-    color: var(--app-accent);
-  }
-
-  .chip-remove:hover:not(:disabled) {
-    background: var(--app-muted-surface);
   }
 </style>

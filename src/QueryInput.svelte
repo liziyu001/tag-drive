@@ -167,9 +167,6 @@
             onclick={() => accept(index)}
           >
             <span>{suggestion.name}</span>
-            <span class="muted" aria-label={`${suggestion.count} items`}>
-              {suggestion.count.toLocaleString()}
-            </span>
           </button>
         </li>
       {/each}

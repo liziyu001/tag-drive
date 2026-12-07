@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn tag_search_matches_only_tracked_items_within_the_open_tree() {
+    fn tag_search_matches_effective_tags_in_the_open_tree() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path().join("archive");
         let scope_path = root.join("日本映画");
@@ -202,7 +202,7 @@ mod tests {
         let outer = Scope::open(&root).unwrap();
         let scope = Scope::open(&scope_path).unwrap();
         let literal = "收藏, '珍藏'";
-        for path in [&tagged_folder, &qualified, &duplicate, &outside, &root] {
+        for path in [&tagged_folder, &qualified, &duplicate, &outside] {
             let item = outer.item(path).unwrap();
             catalog.edit_tag(&item, "film", true).unwrap();
             catalog.edit_tag(&item, literal, true).unwrap();
@@ -221,30 +221,30 @@ mod tests {
         assert!(
             matches
                 .iter()
-                .any(|(_, item)| item.folder && item.path == tagged_folder.canonicalize().unwrap())
+                .any(|item| item.folder && item.path == tagged_folder.canonicalize().unwrap())
         );
         assert!(
             matches
                 .iter()
-                .any(|(_, item)| !item.folder && item.path == qualified.canonicalize().unwrap())
+                .any(|item| !item.folder && item.path == qualified.canonicalize().unwrap())
         );
-        assert_ne!(matches[0].0, matches[1].0);
+        assert_ne!(matches[0].path, matches[1].path);
 
         let negative = catalog
             .search(&scope, &TagQuery::parse("-film").unwrap())
             .unwrap();
-        assert_eq!(negative.len(), 2);
+        assert_eq!(negative.len(), 4);
         assert!(
             negative
                 .iter()
-                .any(|(_, item)| item.path == untagged.canonicalize().unwrap())
+                .any(|item| item.path == untagged.canonicalize().unwrap())
         );
         assert_eq!(
             catalog
                 .search(&scope, &TagQuery::parse("").unwrap())
                 .unwrap()
                 .len(),
-            5
+            7
         );
         assert!(
             catalog
@@ -252,6 +252,6 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(catalog.search(&outer, &query).unwrap().len(), 4);
+        assert_eq!(catalog.search(&outer, &query).unwrap().len(), 3);
     }
 }
