@@ -1,6 +1,6 @@
 [package]
 name = "tag-drive"
-version = "0.1.0"
+version = "0.2.0"
 description = "A tag-based archive browser for Windows"
 edition = "2024"
 
