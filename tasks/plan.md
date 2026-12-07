@@ -114,3 +114,23 @@ Parse the launch path as a native Windows argument and keep the quick window's t
 | The quick window opens the main UI or uses its scope                | Verify launch and exit with the main app closed and with an unrelated archive open. Use an explicit quick-tag target for reads and writes.                          |
 | Enter submits while an IME candidate is being accepted              | Reuse the existing composition guard and verify the keyboard flow with Japanese and Chinese input.                                                                  |
 | Registration changes unrelated shell entries or interferes with use | Use Tag Drive's own per-user verb keys. Verify repeat registration, removal, and menu visibility for single versus multiple selections.                             |
+
+## Inherited folder tags
+
+Source [approved delta spec](../spec/SPEC-inherited-folder-tags.md). The [checklist](todo.md#inherited-folder-tags) tracks Tasks 39–46. Use a disposable catalog.
+
+1. **Tagging, Tasks 39–41.** Reason through folder saves, selective searches, and full-archive queries. Put the tag-first index and the shared transactional writer behind the existing archive and Explorer entry points. Make effective tags visible, remove **Recursive apply**, and verify that assigning a folder does no subtree enumeration.
+2. **Search, Tasks 42–43.** Give Search and Mount one eligibility and Boolean evaluation contract. Use indexed positive-tag candidates when possible. Keep fallbacks for blank and exclusion-only queries. Connect the desktop totals and scoped tag names to the new semantics.
+3. **Mount and user feedback, Tasks 44–46.** Project the full matching set once at mount time. Preserve source path and identity through the mounted quick-tag handoff. Verify permission handling, stale entries, and source integrity. Collect user feedback from trying the workflows on Windows before closing the spec.
+
+| Area           | Implementation decision                                                                                                                                                                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite writes  | Keep item IDs, explicit assignments, and existing path and identity recovery. Add `(tag_id, item_id)`. Verify same-tag cleanup candidates and validate the full selection before committing a batch.                                                                                                      |
+| Tag display    | Expose explicit assignments and inherited source paths to the desktop. An inherited chip has a dedicated color and visible legend text. The assigning folder remains the edit target.                                                                                                                     |
+| Permissions    | Keep filesystem discovery and direct validation of independently known file paths distinct. An unlistable directory contributes no folder match and yields no discovered children. Include a known file only after verifying scoped, supported access. Deduplicate it if it is also found by enumeration. |
+| Evaluation     | Use one pass over overlapping candidate subtrees. Tally files and folders for Search without keeping a mounted listing in memory. Scoped suggestions use tag names only and keep their existing stale-response protection.                                                                                |
+| Mount snapshot | Keep membership and names fixed. Map a mounted name to its original path and identity. A lost source affects its own read or quick-tag operation and never triggers live repair.                                                                                                                          |
+
+### Efficiency checks
+
+Use the design walkthrough to identify what each operation must read or write. Use functional unit tests to check that folder assignment skips descendant enumeration and search avoids duplicate visits to overlapping candidates. Use the Windows app for subjective feedback on whether tagging, search, and mounting feel responsive in the user's archive.

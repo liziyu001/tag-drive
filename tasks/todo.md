@@ -385,3 +385,83 @@ Follow the [Explorer quick-tag spec](../spec/SPEC-explorer-quick-tag.md) and [im
 ### Checkpoint 2 — Explorer quick tag
 
 - [x] Review the Windows 10 results against the spec, including the read-only tag list and the install-free registration flow, before marking quick tagging implemented.
+
+## Inherited folder tags
+
+Follow the [approved delta](../spec/SPEC-inherited-folder-tags.md) and [implementation plan](plan.md#inherited-folder-tags).
+
+### 39. Review the work required by each operation
+
+- [ ] **Deliverable** — Walk through the expected work for folder assignment, selective queries, and whole-archive results.
+- [ ] **Acceptance** — Identify when indexed assignments are enough to locate candidates and when an operation must enumerate files. Translate these cases into functional unit assertions for Tasks 40 and 42.
+- [ ] **Verify** — Trace a tag save for a 10,000-file folder, a search with a rare required tag, and a blank mount in a mostly untracked archive.
+
+**Depends on** the approved spec. **Small** — design walkthrough.
+
+### 40. Apply inherited folder tags through the shared catalog writer
+
+- [ ] **Deliverable** — Add the tag-first index and route archive and source Explorer saves through the same folder-aware assignment logic.
+- [ ] **Acceptance** — One folder assignment covers a mixed selection and current or future descendants without walking the subtree. Prune only identity-verified duplicate assignments. A failed batch or an unavailable cleanup candidate preserves the required catalog data.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked`. Exercise the 10,000-file save, parent-and-child selection, already-inherited tag, stale cleanup candidate, and rollback cases.
+
+**Depends on** Task 39. **Medium** — catalog, catalog tests, and existing tag command call sites.
+
+### 41. Show inherited tag sources in the tagging UI
+
+- [ ] **Deliverable** — Surface effective tags in the archive panel and Explorer popup. Remove the **Recursive apply** control and its old command in the same slice.
+- [ ] **Acceptance** — Inherited tags show a distinct color, a visible legend, and their source path. They have no remove control. Removing a selected item's explicit assignment can leave an inherited chip. The quick-tag popup stays read-only for displayed tags.
+- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, and `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked`. Check a nested scope and a mixed selection in light, dark, and Windows contrast appearances.
+
+**Depends on** Task 40. **Medium** — selected-item and quick-tag components and their Rust command payloads.
+
+### Checkpoint 1 — Assignment and tag display
+
+- [ ] Confirm that archive and source Explorer routes use the same writer, the 10,000-file save performs no subtree enumeration, and inherited tags can be understood without relying on color.
+
+### 42. Evaluate queries against accessible archive items
+
+- [ ] **Deliverable** — Add a shared evaluator for the live archive scope and indexed assignment roots, with common eligibility for Search and Mount.
+- [ ] **Acceptance** — Blank and exclusion-only queries include accessible untracked files. Positive queries use indexed candidates and respect required, any-of, and excluded terms. A locked directory contributes no result, while an independently verified in-scope file can match on its own, without duplicates or inferred siblings.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked`. Cover a tagged ancestor above scope, overlapping candidate roots, mixed Boolean terms, locked directories, and readable known files beneath them.
+
+**Depends on** Task 40. **Medium** — catalog, query evaluator, scope traversal, and focused tests.
+
+### 43. Show separate file and folder totals in Search
+
+- [ ] **Deliverable** — Wire Search and Run to the new evaluator. Load scoped tag names for the builder and autocomplete without per-tag totals.
+- [ ] **Acceptance** — Blank and filtered queries show exact totals for accessible results, with no separate locked-path message. A blank rerun reflects newly added files. History and the builder and autocomplete preserve the query and existing IME behavior.
+- [ ] **Verify** — Run `npm.cmd run check`, `npm.cmd run lint`, `node --test src/queryAutocomplete.test.mjs`, and `cargo test --manifest-path src-tauri/Cargo.toml --lib --locked`. Compare Search and history Run on the same fixture.
+
+**Depends on** Task 42. **Medium** — search commands, search panel, and scoped tag controls.
+
+### Checkpoint 2 — Search semantics
+
+- [ ] Confirm counts against the fixture manifest, including the locked folder and readable known file. Use functional assertions to check that selective queries skip unrelated branches and overlapping candidates are visited once.
+
+### 44. Freeze the accessible matches at mount time
+
+- [ ] **Deliverable** — Use the shared evaluator to build the fixed read-only snapshot and retain an original path and identity for each projected source entry.
+- [ ] **Acceptance** — Full and filtered results preserve nearest matching ancestors and collision suffixes. Keep the mounted root structural. Explorer refresh leaves membership and names fixed. A lost original fails individually while unaffected entries stay usable.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --locked` and mount blank and mixed queries on Windows. Add an item to an unopened branch, replace a listed file, and verify the old snapshot and subsequent remount.
+
+**Depends on** Task 42. **Medium** — mount projection, WinFsp snapshot, and mount tests.
+
+### 45. Quick-tag the verified original from the mount
+
+- [ ] **Deliverable** — Resolve the mounted entry to its captured original and pass it to the shared tag writer, including inherited-only results without catalog IDs.
+- [ ] **Acceptance** — Suffixed names target the right original. A folder popup explains that the tag covers its original subtree. Stale or replaced sources fail with the draft retained and no partial saves. Tag writes affect SQLite only.
+- [ ] **Verify** — Run `cargo test --manifest-path src-tauri/Cargo.toml --lib quick_tag --locked` and `npm.cmd run check`. Check a projected folder, an inherited-only file, a name collision, and a batch containing one stale target.
+
+**Depends on** Tasks 40, 41, and 44. **Medium** — mount target handoff, quick-tag backend and popup, and focused tests.
+
+### 46. Collect Windows user feedback
+
+- [ ] **Deliverable** — Update the README and smoke test for inherited tags and remount behavior. Use the Windows build to gather the user's feedback.
+- [ ] **Acceptance** — Review whether tagging, searching, and mounting feel responsive and behave as expected. Cover read-only playback, seeking, remount behavior, and replacement handling during the walkthrough.
+- [ ] **Verify** — Run the applicable functional unit tests and review the user's feedback from the [Windows walkthrough](windows-smoke.md).
+
+**Depends on** Tasks 43–45. **Small** — `README.md` and `tasks/windows-smoke.md`.
+
+### Checkpoint 3 — Windows review
+
+- [ ] Review functional test results and the user's experience with the desktop and Explorer workflows before marking the delta implemented.
