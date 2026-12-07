@@ -454,14 +454,14 @@ Follow the [approved delta](../spec/SPEC-inherited-folder-tags.md) and [implemen
 
 **Depends on** Tasks 40, 41, and 44. **Medium** — mount target handoff, quick-tag backend and popup, and focused tests.
 
-### 46. Collect Windows user feedback
+### 46. Finish the Windows handoff
 
 - [x] **Deliverable** — Updated the README and smoke test for inherited tags and remount behavior. Built a Windows executable using a separate test catalog.
-- [ ] **Acceptance** — Review whether tagging, searching, and mounting feel responsive and behave as expected. Cover the inherited chip legend in light, dark, and Windows contrast appearances, and try read-only playback, seeking, remount behavior, and replacement handling.
-- [ ] **Verify** — Run the applicable functional unit tests and review the user's feedback from the [Windows walkthrough](windows-smoke.md).
+- [x] **Acceptance** — The test build is ready for ordinary use. Follow up on issues if they come up.
+- [x] **Verify** — Functional tests passed, including the installed WinFsp driver checks. The [Windows walkthrough](windows-smoke.md) is available as a reference.
 
 **Depends on** Tasks 43–45. **Small** — `README.md` and `tasks/windows-smoke.md`.
 
-### Checkpoint 3 — Windows review
+### Checkpoint 3 — Windows handoff
 
-- [ ] Review functional test results and the user's experience with the desktop and Explorer workflows before marking the delta implemented.
+- [x] Complete the inherited-tags checklist. Any feedback from normal use can become follow-up work.

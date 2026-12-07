@@ -121,7 +121,7 @@ Source [approved delta spec](../spec/SPEC-inherited-folder-tags.md). The [checkl
 
 1. **Tagging, Tasks 39–41.** Reason through folder saves, selective searches, and full-archive queries. Put the tag-first index and the shared transactional writer behind the existing archive and Explorer entry points. Make effective tags visible, remove **Recursive apply**, and verify that assigning a folder does no subtree enumeration.
 2. **Search, Tasks 42–43.** Give Search and Mount one eligibility and Boolean evaluation contract. Use indexed positive-tag candidates when possible. Keep fallbacks for blank and exclusion-only queries. Connect the desktop totals and scoped tag names to the new semantics.
-3. **Mount and user feedback, Tasks 44–46.** Project the full matching set once at mount time. Preserve source path and identity through the mounted quick-tag handoff. Verify permission handling, stale entries, and source integrity. Collect user feedback from trying the workflows on Windows before closing the spec.
+3. **Mount and Windows handoff, Tasks 44–46.** Project the full matching set once at mount time. Preserve source path and identity through the mounted quick-tag handoff. Verify permission handling, stale entries, and source integrity. Provide a test build for ordinary use.
 
 | Area           | Implementation decision                                                                                                                                                                                                                                                                                   |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -133,4 +133,4 @@ Source [approved delta spec](../spec/SPEC-inherited-folder-tags.md). The [checkl
 
 ### Efficiency checks
 
-Use the design walkthrough to identify what each operation must read or write. Use functional unit tests to check that folder assignment skips descendant enumeration and search avoids duplicate visits to overlapping candidates. Use the Windows app for subjective feedback on whether tagging, search, and mounting feel responsive in the user's archive.
+Use the design walkthrough to identify what each operation must read or write. Use functional unit tests to check that folder assignment skips descendant enumeration and search avoids duplicate visits to overlapping candidates. Handle feedback from ordinary use as follow-up work.

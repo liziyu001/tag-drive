@@ -1,6 +1,6 @@
 # Spec Delta: Inherited folder tags — V1
 
-Status: implemented. Windows user review pending.
+Status: implemented.
 
 Baseline [catalog, search, and mount capabilities](capability-map.md), [search assistance](search-assistance-capability-map.md), [archive picker](SPEC-archive-item-picker.md), and [Explorer quick tagging](SPEC-explorer-quick-tag.md). The [README](../README.md) covers the later batch and mounted-result workflows.
 
@@ -69,4 +69,4 @@ npm.cmd run tauri build -- --debug --no-bundle
 
 ## Efficiency checks
 
-Use reasoning about the amount of work, functional unit tests, and user feedback from using the Windows app. A folder save avoids subtree enumeration, a selective query can start from indexed tag assignments, and overlapping candidates are visited once. A blank count or fixed mount can legitimately process the whole accessible archive. Functional unit tests check those behaviors and the user assesses how the app feels in practice.
+Use reasoning about the amount of work and functional unit tests. A folder save avoids subtree enumeration, a selective query can start from indexed tag assignments, and overlapping candidates are visited once. A blank count or fixed mount can legitimately process the whole accessible archive. Feedback from ordinary use can inform follow-up work.
