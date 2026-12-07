@@ -1,6 +1,6 @@
 # Spec Delta: Inherited folder tags — V1
 
-Status: approved for planning
+Status: implemented. Windows user review pending.
 
 Baseline [catalog, search, and mount capabilities](capability-map.md), [search assistance](search-assistance-capability-map.md), [archive picker](SPEC-archive-item-picker.md), and [Explorer quick tagging](SPEC-explorer-quick-tag.md). The [README](../README.md) covers the later batch and mounted-result workflows.
 

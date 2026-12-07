@@ -5,13 +5,13 @@ Tag Drive is a Windows desktop app for tagging an existing archive. The [capabil
 ## Use Tag Drive
 
 1. Choose **Open directory** and select your archive. The session covers that folder and its descendants.
-2. In **Selected item**, expand folders with their chevrons and select a row to manage its tags. You can also paste an absolute or archive-relative path and press **Enter**, or choose **Browse** to use a Windows picker. Both routes reveal the selected row in the tree. Use **Add tag** for the selected item or **Recursive apply** for a folder and its current contents. Tag later additions separately.
+2. In **Selected item**, expand folders with their chevrons and select a row to manage its tags. You can also paste an absolute or archive-relative path and press **Enter**, or choose **Browse** to use a Windows picker. Both routes reveal the selected row in the tree. **Add tag** on a folder covers its current and future contents. Inherited chips show the source folder. Select that folder to remove the assignment.
 3. Run a tag query and choose **Mount** on its history row. In the mounted-drive strip above the workspace, choose **Open in Explorer**. Open media directly from the drive with your usual player.
 4. Choose **Unmount** in the strip when finished. Mount the query again to see changes to tags or layout. Normal app exit releases the drive letter.
 
 The mounted drive keeps matching folders and skips intermediate folders that fail the query. Each match appears under its nearest matching folder, or at the drive root. Colliding names get numeric suffixes in the mount. File reads go to the originals, so availability still depends on the source archive.
 
-In the archive tree, use **Ctrl-click** to add or remove individual rows, or **Shift-click** to select a range of visible rows. The panel shows every tag assigned to at least one selected item. **Add tag** applies a tag to the whole selection, and removing a tag chip clears that assignment across the selection. To return to one item, click a row or select a path with the text field or **Browse**.
+In the archive tree, use **Ctrl-click** to add or remove individual rows, or **Shift-click** to select a range of visible rows. The panel shows every explicit or inherited tag on the selection. **Add tag** covers every selected item and the contents of selected folders. Removing a chip clears explicit assignments only. To return to one item, click a row or select a path with the text field or **Browse**.
 
 ## Build prerequisites
 
@@ -78,7 +78,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-Expl
 
 Select one or more source files or folders, right-click the selection, and choose **Tag with Tag Drive…**. For one item, the popup shows its existing tags as read-only chips. For a group, it shows the number of selected items and one tag field. Press **Enter** to apply the tag or **Esc** to cancel. Existing assignments are skipped. If any selected item fails validation or saving, the batch saves no assignments and the popup keeps your draft.
 
-The popup works with the main app closed and uses the same tag catalog. A selected folder gets the tag directly. Open the main workspace to apply a tag recursively. If quick tagging was already registered, run the registration command again with the updated executable to enable multi-selection.
+The popup works with the main app closed and uses the same tag catalog. A folder tag covers the original folder and its contents. If quick tagging was already registered, run the registration command again with the updated executable to enable multi-selection.
 
 You can also quick-tag files and folders inside a mounted search result. Tag Drive saves the tag on the original item, including when the mounted name has a collision suffix. The next search sees the change. Remount to refresh the drive. The drive root has no original item, and **Open with Tag Drive** opens source folders.
 
@@ -90,7 +90,7 @@ powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\Set-Expl
 
 ## Search tags
 
-Open an archive directory and enter a query under **Search tags**. Search includes tracked files and folders in that directory and its descendants. A blank query finds every tracked item in scope, including items with zero tags. Names match tags exactly, including letter case.
+Open an archive directory and enter a query under **Search tags**. Search reports separate totals for matching files and folders. A blank query includes the available archive tree, including untagged and untracked items. Names match tags exactly, including letter case.
 
 | Query                        | Matching items                                            |
 | ---------------------------- | --------------------------------------------------------- |
@@ -98,11 +98,11 @@ Open an archive directory and enter a query under **Search tags**. Search includ
 | `+film,+rare,-duplicate`     | Have both `film` and `rare`, and lack `duplicate`.        |
 | `+film \|rare \|remastered`  | Have `film` plus at least one of `rare` and `remastered`. |
 | `+"修復版, 珍藏" -duplicate` | Have the single tag `修復版, 珍藏` and lack `duplicate`.  |
-| `-duplicate`                 | Lack `duplicate`, including tracked items with no tags.   |
+| `-duplicate`                 | Lack `duplicate`, including items with no tags.           |
 
 Use spaces or commas between terms. Quote names containing spaces, commas, or query symbols at the start. Inside double quotes, use `\"` for a literal quote and `\\` for a literal backslash. All `|` terms share one any-of group.
 
-Open **Build query** to choose **Require all**, **Match any**, or **Exclude**, then select a tag. The list shows direct tag assignments on searchable items in the opened directory, including its descendants. The numbers count items in that scope. Picking a tag or removing a chip updates the text field. A valid text edit updates the groups.
+Open **Build query** to choose **Require all**, **Match any**, or **Exclude**, then select a tag. The list includes tags inherited from parent folders. Picking a tag or removing a chip updates the text field. A valid text edit updates the groups.
 
 When suggestions appear in the text field, use the arrow keys to highlight one and **Enter** to accept it. Accepting a suggestion fills only the term at the caret. Press **Enter** again or choose **Search** to run the query. **Escape** dismisses suggestions and keeps the draft.
 
